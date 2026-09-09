@@ -1,7 +1,7 @@
 {
   "name": "dewey",
   "version": "0.1.0",
-  "description": "Discord bot with AI features for book club management",
+  "description": "Discord bots for book club management: Dewey (AI-assisted) and Marian (AI-free)",
   "main": "dist/index.js",
   "bin": {
     "dewey": "./cli/index.js"
@@ -11,9 +11,14 @@
     "watch": "tsc -w",
     "test": "jest",
     "dev": "nodemon --exec ts-node src/local.ts",
+    "dev:marian": "BOT=marian nodemon --exec ts-node src/local.ts",
     "cli": "node cli/index.js",
+    "synth": "cdk synth DeweyStack",
+    "synth:marian": "BOT=marian cdk synth MarianStack",
     "deploy": "cdk deploy DeweyStack",
-    "register-commands": "node dist/src/register-commands.js"
+    "deploy:marian": "BOT=marian cdk deploy MarianStack",
+    "register-commands": "node dist/src/register-commands.js",
+    "register-commands:marian": "BOT=marian node dist/src/register-commands.js"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.119",
@@ -31,6 +36,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.32.1",
+    "@aws-sdk/client-cloudformation": "^3.1129.0",
     "@aws-sdk/client-lambda": "^3.958.0",
     "@discordjs/builders": "^1.10.1",
     "@discordjs/rest": "^2.4.3",

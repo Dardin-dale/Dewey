@@ -1,6 +1,7 @@
-# Dewey Setup Guide
+# Setup Guide
 
-Complete guide to set up and deploy Dewey Discord bot.
+Complete guide to set up and deploy the bots. Steps 1 to 9 cover Dewey. [Step 10](#step-10-set-up-marian-the-ai-free-bot)
+adds Marian, the AI-free bot, as a second Discord application and stack.
 
 ## Prerequisites
 
@@ -71,7 +72,8 @@ npm install
 cp .env.example .env
 ```
 
-Edit `.env` and fill in your credentials:
+Edit `.env` and fill in your credentials. Do not `source` this file into your shell; every
+command in this guide loads it automatically.
 
 ```bash
 # Discord Configuration
@@ -88,6 +90,9 @@ GEMINI_API_KEY=your_gemini_api_key_here
 
 # Claude (Optional)
 ANTHROPIC_API_KEY=your_anthropic_api_key_here
+
+# Google Books (Optional, free) - fills in descriptions/covers Open Library lacks
+# GOOGLE_BOOKS_API_KEY=your_google_books_key_here
 
 # AWS (for deployment)
 AWS_REGION=us-west-2
@@ -107,7 +112,10 @@ npm run build
 ```bash
 npm run cli status
 
-# Test synopsis generation
+# See what Open Library returns for a title
+npm run cli lookup "1984 by George Orwell"
+
+# Run the /synopsis feature and print the card
 npm run cli test-synopsis "1984"
 
 # Test with specific provider
@@ -131,6 +139,15 @@ To test with Discord:
 6. Discord will verify the endpoint
 
 Now you can test commands in Discord while running locally!
+
+## Step 6b: Check Credentials and Get the Invite Link
+
+```bash
+npm run cli check    # read-only: confirms the token, app id, and public key belong together
+npm run cli invite   # OAuth2 URL with exactly the permissions the bot needs
+```
+
+Re-running the invite link later is how you grant new permissions; Discord has no other flow.
 
 ## Step 7: Register Commands
 
@@ -160,12 +177,11 @@ aws configure
 ### Deploy
 
 ```bash
-# Make sure environment variables are loaded
-source .env  # or: . .env
-
-# Deploy to AWS
 npm run deploy
 ```
+
+`.env` is loaded by the CDK app itself. Sourcing it into your shell is unnecessary and will
+later block Marian's deploy, which refuses to run with AI keys in the environment.
 
 This will:
 - Create Lambda function
@@ -174,7 +190,7 @@ This will:
 
 ### Configure Discord with Production URL
 
-1. After deployment, copy the "DiscordInteractionsUrl" from the output
+1. After deployment, run `npm run cli endpoint` (or copy "DiscordInteractionsUrl" from the output)
 2. Go to Discord Developer Portal → Your App → General Information
 3. Set Interactions Endpoint URL to the deployed URL
 4. Click "Save Changes"
@@ -190,7 +206,65 @@ In your Discord server, try these commands:
 /provider set name:claude
 ```
 
+## Step 10: Set Up Marian (the AI-free bot)
+
+Marian is the same code deployed without any LLM. It has its own Discord application, its own
+`.env.marian`, and its own `MarianStack`, so a server can invite Marian without Dewey.
+
+### Create a second Discord application
+
+Repeat Step 2 in the Developer Portal with a new application named **Marian**. Copy its
+Application ID, Public Key, and Bot Token. Use the same scopes and permissions as Dewey, plus
+**Embed Links** (book cards are embeds). Upload an avatar under the app's General Information;
+the image is set in the portal, not in this repo.
+
+### Configure
+
+```bash
+cp .env.marian.example .env.marian
+```
+
+Fill in Marian's Discord credentials and your AWS settings. Do **not** add `GEMINI_API_KEY` or
+`ANTHROPIC_API_KEY`: `npm run deploy:marian` fails on purpose if either is present in
+`.env.marian` or the shell, and the Lambda refuses to start if they reach it.
+
+Optionally add `GOOGLE_BOOKS_API_KEY` (free, from the Google Cloud console with the Books API
+enabled). It is a catalog lookup, not an AI service.
+
+### Check, deploy, invite, register
+
+```bash
+npm run build
+BOT=marian npm run cli check     # token, app id, and public key belong together
+npm run deploy:marian            # BOT=marian cdk deploy MarianStack
+BOT=marian npm run cli endpoint  # prints the Interactions URL to paste into the portal
+BOT=marian npm run cli invite    # OAuth2 invite link with the right permissions
+npm run register-commands:marian # registers only Marian's command set
+```
+
+Set Marian's Interactions Endpoint URL to the URL `cli endpoint` prints, then open the invite
+link. If you are replacing Dewey in a server, kick Dewey first so the two bots' identical slash
+command names don't both show up in the picker.
+
+### Verify it is AI-free
+
+```bash
+BOT=marian npm run cli status          # LLM Providers: none
+BOT=marian npm run cli show-commands   # no /recommend, no /provider
+BOT=marian npm run cli test-synopsis "Dune"
+```
+
+### Test locally
+
+```bash
+npm run dev:marian
+```
+
 ## Troubleshooting
+
+### Marian deploy fails with "is an AI-free bot but GEMINI_API_KEY is set"
+- You sourced `.env` into your shell, or put an AI key in `.env.marian`. Open a fresh shell
+  and check `.env.marian`.
 
 ### Commands not appearing
 - Wait a few minutes if you registered globally

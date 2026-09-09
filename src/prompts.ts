@@ -37,9 +37,9 @@ IMPORTANT RULES:
 - Search for current information about this book
 
 Format:
-**{title}** by [Author]
+[2-3 paragraph synopsis covering the premise, setting, and themes - NO plot spoilers]
 
-[2-3 paragraph synopsis covering the premise, setting, and themes - NO plot spoilers]`,
+Do not start with a title or author heading; the message already shows the title, author, and cover above your text. Do not use markdown headings.`,
 
   discussion: `Generate 5-6 thought-provoking discussion questions for the book "{title}".
 
@@ -118,10 +118,10 @@ export function buildPrompt(
 /**
  * Helper to build search context string
  */
-export function buildSearchContext(searchResults?: string): string {
-  if (!searchResults || searchResults.trim().length === 0) {
+export function buildSearchContext(context?: string): string {
+  if (!context || context.trim().length === 0) {
     return 'Include the author\'s name if known, main themes, and what makes this book notable.';
   }
 
-  return `Here is some information I found about the book:\n${searchResults}\n\nBased on this information, please provide an accurate response.`;
+  return `Catalog record for this book (from a library database, treat as authoritative for title, author, and publication details):\n${context}\n\nUse it to make sure you are writing about the right book and edition.`;
 }

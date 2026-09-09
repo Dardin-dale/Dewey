@@ -1,6 +1,7 @@
-# Dewey Quick Start
+# Quick Start
 
-Get Dewey up and running in 15 minutes!
+Get Dewey up and running in 15 minutes. For Marian, the AI-free bot, do the same with a second
+Discord application and `.env.marian` (see [SETUP.md](SETUP.md#step-10-set-up-marian-the-ai-free-bot)).
 
 ## 1. Install
 
@@ -65,8 +66,7 @@ npm run dev
 # Configure AWS (one-time setup)
 aws configure
 
-# Deploy
-source .env
+# Deploy (.env is loaded automatically; no need to source it)
 npm run deploy
 
 # Copy the output URL
@@ -112,12 +112,19 @@ See [SETUP.md](SETUP.md) for detailed documentation.
 | `npm run build` | Build TypeScript |
 | `npm run dev` | Run local test server |
 | `npm run cli status` | Check configuration |
+| `npm run cli check` | Verify Discord credentials belong together |
+| `npm run cli invite` | OAuth2 invite URL |
+| `npm run cli endpoint` | Deployed Interactions URL |
 | `npm run cli test-synopsis "title"` | Test synopsis |
 | `npm run cli test-discussion "title"` | Test discussion questions |
 | `npm run cli test-recommend "based_on"` | Test recommendations |
+| `npm run cli lookup "title"` | Raw Open Library result |
 | `npm run cli show-prompts` | View prompt templates |
-| `npm run deploy` | Deploy to AWS |
-| `npm run register-commands` | Register Discord commands |
+| `npm run deploy` | Deploy Dewey to AWS |
+| `npm run register-commands` | Register Dewey's Discord commands |
+| `npm run deploy:marian` | Deploy Marian to AWS |
+| `npm run register-commands:marian` | Register Marian's Discord commands |
+| `BOT=marian npm run cli ...` | Any CLI command as Marian |
 
 ## Troubleshooting
 

@@ -12,12 +12,12 @@ export class ClaudeProvider implements LLMProvider {
     this.client = new Anthropic({ apiKey });
   }
 
-  public async generateSynopsis(bookTitle: string, _searchResults?: string): Promise<string> {
-    return this.generate(bookTitle, undefined, 'synopsis');
+  public async generateSynopsis(bookTitle: string, context?: string): Promise<string> {
+    return this.generate(bookTitle, context, 'synopsis');
   }
 
-  public async generate(bookTitle: string, _searchResults?: string, type: GenerationType = 'synopsis', basedOn?: string): Promise<string> {
-    const { getPrompts, buildPrompt } = require('../prompts');
+  public async generate(bookTitle: string, context?: string, type: GenerationType = 'synopsis', basedOn?: string): Promise<string> {
+    const { getPrompts, buildPrompt, buildSearchContext } = require('../prompts');
     const prompts = getPrompts();
 
     let template: string;
@@ -36,7 +36,7 @@ export class ClaudeProvider implements LLMProvider {
       template = prompts.synopsis;
     }
 
-    const prompt = buildPrompt(template, variables);
+    const prompt = `${buildPrompt(template, variables)}\n\n${buildSearchContext(context)}`;
 
     try {
       const message = await this.client.messages.create({

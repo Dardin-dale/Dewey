@@ -1,0 +1,136 @@
+import { simpleParseTitles, looksLikeTitleList, parseTitles, synopsisFor, discussionFor, contentWarningsFor, recommendationsFor } from '../src/features';
+import * as books from '../src/books';
+import { resetProviderManager } from '../src/llm/provider';
+
+jest.mock('../src/books', () => ({
+  ...jest.requireActual('../src/books'),
+  lookupBook: jest.fn(),
+}));
+
+const lookupBook = books.lookupBook as jest.Mock;
+
+const dune: books.BookInfo = {
+  title: 'Dune',
+  authors: ['Frank Herbert'],
+  description: 'Paul Atreides goes to Arrakis.',
+  coverUrl: 'https://covers.openlibrary.org/b/id/1-M.jpg',
+  year: 1965,
+  pageCount: 412,
+  rating: 4.2,
+  ratingsCount: 300,
+  url: 'https://openlibrary.org/works/OL1W',
+  source: 'Open Library',
+};
+
+describe('title parsing', () => {
+  test('splits on commas, then newlines', () => {
+    expect(simpleParseTitles('Dune, Emma')).toEqual(['Dune', 'Emma']);
+    expect(simpleParseTitles('Dune\nEmma\n')).toEqual(['Dune', 'Emma']);
+    expect(simpleParseTitles('Dune')).toEqual(['Dune']);
+  });
+  test('detects conversational input', () => {
+    expect(looksLikeTitleList(['Dune', 'Emma'])).toBe(true);
+    expect(looksLikeTitleList(['we should read Dune or Emma'])).toBe(false);
+  });
+});
+
+describe('features on Marian (AI-free)', () => {
+  const originalEnv = process.env;
+  beforeEach(() => {
+    process.env = { ...originalEnv, BOT: 'marian' };
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    resetProviderManager();
+    lookupBook.mockReset();
+  });
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  test('freeform input never reaches an LLM', async () => {
+    await expect(parseTitles('we should read Dune or Emma')).resolves.toEqual(['we should read Dune or Emma']);
+  });
+
+  test('synopsis is the publisher description with cover and attribution', async () => {
+    lookupBook.mockResolvedValue(dune);
+    const message = await synopsisFor('Dune');
+    const embed = message.embeds![0];
+    expect(embed.title).toBe('Dune');
+    expect(embed.description).toBe('Paul Atreides goes to Arrakis.');
+    expect(embed.thumbnail?.url).toBe(dune.coverUrl);
+    expect(embed.author?.name).toBe('by Frank Herbert');
+    expect(embed.footer?.text).toBe('Publisher description via Open Library');
+    expect(embed.fields?.map((f) => f.name)).toEqual(['Published', 'Pages', 'Rating']);
+    expect(message.content).toBeUndefined();
+  });
+
+  test('synopsis for an unknown book links to an Open Library search', async () => {
+    lookupBook.mockResolvedValue(null);
+    const message = await synopsisFor('Nonexistent Book');
+    expect(message.content).toContain("couldn't find **Nonexistent Book**");
+    expect(message.content).toContain('https://openlibrary.org/search?title=Nonexistent%20Book');
+  });
+
+  test('discussion and content warnings are link cards', async () => {
+    lookupBook.mockResolvedValue(dune);
+    const discussion = await discussionFor('Dune');
+    expect(discussion.embeds![0].fields?.map((f) => f.name)).toEqual(['ReadingGroupGuides', 'LitLovers']);
+    const warnings = await contentWarningsFor('Dune');
+    expect(warnings.embeds![0].fields?.map((f) => f.name)).toEqual(['The StoryGraph', 'Book Trigger Warnings']);
+    expect(warnings.embeds![0].fields![0].value).toContain('search_term=Dune');
+  });
+
+  test('recommendations are declined without touching a provider', async () => {
+    const message = await recommendationsFor('Dune');
+    expect(message.content).toMatch(/doesn't make recommendations/);
+  });
+});
+
+describe('features on Dewey (AI)', () => {
+  const originalEnv = process.env;
+  beforeEach(() => {
+    process.env = { ...originalEnv, BOT: 'dewey', GEMINI_API_KEY: 'test' };
+    resetProviderManager();
+    lookupBook.mockReset();
+  });
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  test('synopsis grounds the model on the catalog record and keeps the card', async () => {
+    lookupBook.mockResolvedValue(dune);
+    const { getProviderManager } = require('../src/llm/provider');
+    const generateSynopsis = jest.fn().mockResolvedValue('An AI synopsis.');
+    jest.spyOn(getProviderManager(), 'generateSynopsis').mockImplementation(generateSynopsis);
+
+    const message = await synopsisFor('Dune by Frank Herbert');
+    expect(generateSynopsis).toHaveBeenCalledWith('Dune', expect.stringContaining('Author: Frank Herbert'));
+    const embed = message.embeds![0];
+    expect(embed.description).toBe('An AI synopsis.');
+    expect(embed.thumbnail?.url).toBe(dune.coverUrl);
+    expect(embed.footer?.text).toBe('AI synopsis by gemini · details from Open Library');
+  });
+
+  test('very long AI text moves to content so nothing is truncated', async () => {
+    lookupBook.mockResolvedValue(dune);
+    const { getProviderManager } = require('../src/llm/provider');
+    jest.spyOn(getProviderManager(), 'generateSynopsis').mockResolvedValue('x'.repeat(5000));
+    const message = await synopsisFor('Dune');
+    expect(message.embeds![0].description).toBeUndefined();
+    expect(message.content?.length).toBe(5000);
+  });
+
+  test('discussion appends human-written guide links', async () => {
+    lookupBook.mockResolvedValue(dune);
+    const { getProviderManager } = require('../src/llm/provider');
+    jest.spyOn(getProviderManager(), 'getProvider').mockReturnValue({
+      name: 'gemini',
+      generate: jest.fn().mockResolvedValue('1. Why sand?'),
+      generateSynopsis: jest.fn(),
+      extractTitles: jest.fn(),
+    });
+    const message = await discussionFor('Dune');
+    expect(message.content).toContain('1. Why sand?');
+    expect(message.content).toContain('[ReadingGroupGuides](');
+  });
+});

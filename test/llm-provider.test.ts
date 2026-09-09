@@ -1,4 +1,4 @@
-import { LLMProviderManager } from '../src/llm/provider';
+import { LLMProviderManager, getProviderManager, resetProviderManager } from '../src/llm/provider';
 
 describe('LLMProviderManager', () => {
   const originalEnv = process.env;
@@ -54,5 +54,11 @@ describe('LLMProviderManager', () => {
     expect(manager.getCurrentProvider()).toBe('gemini');
     manager.setCurrentProvider('claude');
     expect(manager.getCurrentProvider()).toBe('claude');
+  });
+
+  test('getProviderManager refuses to run on an AI-free bot', () => {
+    process.env.BOT = 'marian';
+    resetProviderManager();
+    expect(() => getProviderManager()).toThrow(/Marian runs without AI/);
   });
 });

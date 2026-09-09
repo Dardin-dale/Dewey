@@ -12,11 +12,11 @@ export class GeminiProvider implements LLMProvider {
     this.genAI = new GoogleGenerativeAI(apiKey);
   }
 
-  public async generateSynopsis(bookTitle: string, _searchResults?: string): Promise<string> {
-    return this.generate(bookTitle, undefined, 'synopsis');
+  public async generateSynopsis(bookTitle: string, context?: string): Promise<string> {
+    return this.generate(bookTitle, context, 'synopsis');
   }
 
-  public async generate(bookTitle: string, _searchResults?: string, type: GenerationType = 'synopsis', basedOn?: string): Promise<string> {
+  public async generate(bookTitle: string, context?: string, type: GenerationType = 'synopsis', basedOn?: string): Promise<string> {
     // Enable Google Search grounding for real-time book information
     const model = this.genAI.getGenerativeModel({
       model: 'gemini-3-flash-preview',
@@ -29,7 +29,7 @@ export class GeminiProvider implements LLMProvider {
       } as any,
     });
 
-    const { getPrompts, buildPrompt } = require('../prompts');
+    const { getPrompts, buildPrompt, buildSearchContext } = require('../prompts');
     const prompts = getPrompts();
 
     let template: string;
@@ -48,7 +48,7 @@ export class GeminiProvider implements LLMProvider {
       template = prompts.synopsis;
     }
 
-    const prompt = buildPrompt(template, variables);
+    const prompt = `${buildPrompt(template, variables)}\n\n${buildSearchContext(context)}`;
 
     try {
       const result = await model.generateContent(prompt);

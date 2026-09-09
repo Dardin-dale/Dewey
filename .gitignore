@@ -1,6 +1,7 @@
 *.js
 !jest.config.js
 !register-commands.js
+!cli/**/*.js
 *.d.ts
 node_modules
 
@@ -8,9 +9,11 @@ node_modules
 .cdk.staging
 cdk.out
 
-# Environment files
+# Environment files (one per bot; examples are tracked)
 .env
-.env.local
+.env.*
+!.env.example
+!.env.*.example
 
 # Build output
 dist/
@@ -24,6 +27,7 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+*:Zone.Identifier
 
 # Logs
 *.log
