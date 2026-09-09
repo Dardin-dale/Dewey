@@ -81,7 +81,7 @@ export async function discussionFor(rawTitle: string): Promise<BotMessage> {
       rawTitle,
       query,
       'Discussion guides',
-      "I don't write discussion questions, but people do. These sites collect publisher and editor-written reading guides:",
+      'Here are two good places to find reading guides and discussion questions for this book:',
       links,
       info
     );
@@ -111,7 +111,7 @@ export async function contentWarningsFor(rawTitle: string): Promise<BotMessage> 
       rawTitle,
       query,
       'Content warnings',
-      'Content warnings are best sourced from readers. Both of these are community-maintained and spoiler-conscious:',
+      'Here are two places to check for content warnings on this book:',
       links,
       info
     );
@@ -126,7 +126,7 @@ export async function contentWarningsFor(rawTitle: string): Promise<BotMessage> 
 export async function recommendationsFor(basedOn: string): Promise<BotMessage> {
   const profile = getBotProfile();
   if (!profile.ai) {
-    return textMessage(`${profile.emoji} ${profile.name} doesn't make recommendations. Ask your book club!`);
+    return textMessage(`${profile.emoji} Recommendations aren't available on ${profile.name}.`);
   }
   const provider = getProviderManager().getProvider();
   const recommendations = await provider.generate(basedOn, undefined, 'recommendations', basedOn);
@@ -148,7 +148,7 @@ export async function parseTitles(input: string): Promise<string[]> {
 
   const profile = getBotProfile();
   if (!profile.ai) {
-    console.log('Freeform input on an AI-free bot; using simple parse');
+    console.log('Freeform input with no LLM extraction available; using simple parse');
     return simple;
   }
 

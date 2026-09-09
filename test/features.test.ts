@@ -82,7 +82,7 @@ describe('features on Marian (AI-free)', () => {
 
   test('recommendations are declined without touching a provider', async () => {
     const message = await recommendationsFor('Dune');
-    expect(message.content).toMatch(/doesn't make recommendations/);
+    expect(message.content).toMatch(/aren't available on Marian/);
   });
 });
 

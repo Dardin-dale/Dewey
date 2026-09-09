@@ -20,13 +20,13 @@ export function allCommands(profile: BotProfile): Record<string, CommandDefiniti
     : 'Get the publisher description and details for a book';
   const discussionDescription = profile.ai
     ? 'Generate discussion questions for a book'
-    : 'Find human-written discussion guides for a book';
+    : 'Find discussion guides for a book';
   const warningsDescription = profile.ai
     ? 'Get content/trigger warnings for a book'
-    : 'Find reader-sourced content warnings for a book';
+    : 'Find content warnings for a book';
   const titlesDescription = profile.ai
     ? 'Book titles (comma-separated or freeform text)'
-    : 'Book titles (comma-separated)';
+    : 'Book titles (comma or newline separated)';
 
   const slash = [
     new SlashCommandBuilder()

@@ -1,21 +1,22 @@
 import { BotProfile } from './types';
 
 /**
- * Marian: the sourced librarian. No LLM anywhere in the deployment.
- * Every reply is a publisher description, catalog metadata, or a link to a
- * human-written source, with attribution shown on the message.
+ * Marian: the catalog librarian. No LLM anywhere in the deployment; every
+ * reply is a publisher description, catalog metadata, or a link to a source,
+ * with attribution shown on the message. User-facing text should read as a
+ * plain helpful assistant, not as a statement about AI.
  */
 export const marian: BotProfile = {
   id: 'marian',
   name: 'Marian',
   stackName: 'MarianStack',
-  description: 'Marian Discord Bot - AI-free book club assistant (Open Library + human-written guides)',
+  description: 'Marian Discord Bot - book club assistant backed by Open Library (no LLM)',
   ai: false,
   emoji: '📖',
   color: 0x2e8b57,
   intro:
-    "Hi! I'm Marian, the librarian. I don't use AI. Synopses are publisher descriptions from Open Library, and for discussion guides and content warnings I point you to human-written sources.",
-  footer: 'No AI. Book data from Open Library; guides and warnings link to human-written sources.',
+    "Hi! I'm Marian, your book club librarian. I can pull up a book's cover, details, and publisher description from Open Library, and point you to discussion guides and content warnings for your next read.",
+  footer: 'Book data from Open Library',
   commands: ['help', 'ping', 'synopsis', 'synopsis-batch', 'discussion', 'content-warnings', 'poll'],
   messageCommands: ['Generate Synopses'],
 };

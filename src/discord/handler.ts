@@ -117,20 +117,20 @@ function helpResponse(profile: BotProfile): InteractionResponse {
     {
       name: '/synopsis [title]',
       value: profile.ai
-        ? 'Get a **spoiler-free** synopsis of any book, with cover and details from Open Library.'
-        : 'Get the publisher description, cover, and details for a book from Open Library.',
+        ? 'Get a **spoiler-free** synopsis of any book, with cover and details from Open Library. Add the author to disambiguate: "Emma by Jane Austen".'
+        : 'Get the publisher description, cover, and details for a book from Open Library. Add the author to disambiguate: "Emma by Jane Austen".',
     },
     {
       name: '/discussion [title]',
       value: profile.ai
         ? 'Generate discussion questions for your meeting, with links to human-written reading guides.'
-        : 'Find human-written discussion guides from ReadingGroupGuides and LitLovers.',
+        : 'Find discussion guides for your meeting on ReadingGroupGuides and LitLovers.',
     },
     {
       name: '/content-warnings [title]',
       value: profile.ai
         ? 'Get content warnings grouped by severity, with links to reader-sourced lists.'
-        : 'Find reader-sourced content warnings on The StoryGraph and Book Trigger Warnings.',
+        : 'Find content warnings on The StoryGraph and Book Trigger Warnings.',
     },
     {
       name: '/poll [books]',
@@ -143,7 +143,8 @@ function helpResponse(profile: BotProfile): InteractionResponse {
       value: 'Get personalized book recommendations from a title or a description like "cozy mysteries with cats".',
     });
   }
-  const other = [`\`/ping\` - Check if I'm awake`, `\`/synopsis-batch\` - Get multiple synopses at once`];
+  const batchFormat = profile.ai ? 'comma-separated, one per line, or freeform text' : 'comma-separated or one per line';
+  const other = [`\`/ping\` - Check if I'm awake`, `\`/synopsis-batch\` - Get multiple synopses at once (${batchFormat})`];
   if (profile.ai) other.push(`\`/provider status\` - See which AI is powering responses`);
   fields.push({ name: 'Other Commands', value: other.join('\n') });
 
