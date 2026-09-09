@@ -28,7 +28,8 @@ export function bookMessage(
   info: BookInfo | null,
   fallbackTitle: string,
   body: string | undefined,
-  footer: string
+  footer: string,
+  note?: string
 ): BotMessage {
   const embed: APIEmbed = {
     title: info?.title || fallbackTitle,
@@ -51,6 +52,7 @@ export function bookMessage(
     embed.description = 'No description available.';
   }
 
+  content = [note, content].filter(Boolean).join('\n\n') || undefined;
   return content ? { embeds: [embed], content } : { embeds: [embed] };
 }
 
@@ -76,7 +78,8 @@ export function sourceLinksMessage(
   heading: string,
   lead: string,
   links: SourceLink[],
-  info: BookInfo | null
+  info: BookInfo | null,
+  note?: string
 ): BotMessage {
   const embed: APIEmbed = {
     title: `${heading}: ${info?.title || title}`,
@@ -87,11 +90,32 @@ export function sourceLinksMessage(
   };
   if (info?.url) embed.url = info.url;
   if (info?.coverUrl) embed.thumbnail = { url: info.coverUrl };
-  return { embeds: [embed] };
+  return note ? { content: note, embeds: [embed] } : { embeds: [embed] };
 }
 
-export function notFoundMessage(profile: BotProfile, title: string, searchUrl: string): BotMessage {
-  return {
-    content: `${profile.emoji} I couldn't find **${title}** on Open Library. Try adding the author ("Title by Author"), or [search Open Library](${searchUrl}) directly.`,
-  };
+/** "Searched for X, showing Y" line for a corrected match. */
+export function correctionNote(typed: string, info: BookInfo): string {
+  return `🔎 Showing results for **${info.title}** (searched for "${typed}").`;
+}
+
+export function notFoundMessage(
+  profile: BotProfile,
+  title: string,
+  searchUrl: string,
+  suggestions: BookInfo[] = []
+): BotMessage {
+  const lines = [`${profile.emoji} I couldn't find **${title}**.`];
+  if (suggestions.length) {
+    lines.push('', 'Did you mean:');
+    for (const s of suggestions) {
+      const by = s.authors.length ? ` by ${s.authors.join(', ')}` : '';
+      const year = s.year ? ` (${s.year})` : '';
+      lines.push(`• [${s.title}](${s.url})${by}${year}`);
+    }
+    lines.push('');
+  } else {
+    lines.push('');
+  }
+  lines.push(`Try adding the author ("Title by Author"), or [search Open Library](${searchUrl}) directly.`);
+  return { content: lines.join('\n') };
 }

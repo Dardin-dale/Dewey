@@ -34,7 +34,10 @@ search snippet.
 ### Slash Commands
 
 - **/synopsis [title]** - Book card with cover, author, year, page count, rating, and a synopsis.
-  Accepts `Title by Author` to disambiguate.
+  Accepts `Title by Author` to disambiguate. Typos and joined words are handled: a miss on
+  Open Library retries with Wikipedia's spelling suggestion, then with the title minus its
+  longest word ranked by similarity. A confident match says "Showing results for ..."; near
+  misses come back as a "Did you mean" list (`src/books/index.ts`).
   - Dewey: spoiler-free synopsis written by the model, grounded on the Open Library record.
   - Marian: the publisher description from Open Library.
 - **/synopsis-batch [titles] [thread]** - Synopses for several books at once (max 20).

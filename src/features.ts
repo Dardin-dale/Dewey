@@ -15,9 +15,18 @@ import {
   contentWarningLinks,
   linkLine,
   BookInfo,
+  BookLookup,
+  BookQuery,
 } from './books';
 import { getProviderManager } from './llm/provider';
-import { BotMessage, bookMessage, sourceLinksMessage, notFoundMessage, textMessage } from './discord/messages';
+import {
+  BotMessage,
+  bookMessage,
+  sourceLinksMessage,
+  notFoundMessage,
+  correctionNote,
+  textMessage,
+} from './discord/messages';
 import { BatchResult } from './discord/api';
 
 export type SynopsisResult = BatchResult;
@@ -30,20 +39,32 @@ export type SynopsisResult = BatchResult;
 export async function synopsisFor(rawTitle: string): Promise<BotMessage> {
   const profile = getBotProfile();
   const query = parseBookQuery(rawTitle);
-  const info = await lookupBook(rawTitle);
+  const lookup = await lookupBook(rawTitle);
+  const { info } = lookup;
+  const note = noteFor(lookup);
 
   if (!profile.ai) {
-    if (!info) return notFoundMessage(profile, rawTitle, openLibrarySearchUrl(query));
+    if (!info) return notFoundMessage(profile, rawTitle, openLibrarySearchUrl(query), lookup.suggestions);
     const body = info.description || `No description on file. [View on ${info.source}](${info.url}).`;
-    return bookMessage(profile, info, rawTitle, body, `Publisher description via ${info.source}`);
+    return bookMessage(profile, info, rawTitle, body, `Publisher description via ${info.source}`, note);
   }
 
   const manager = getProviderManager();
-  const text = await manager.generateSynopsis(query.title, info ? bookContext(info) : undefined);
+  const text = await manager.generateSynopsis(info?.title || query.title, info ? bookContext(info) : undefined);
   const footer = info
     ? `AI synopsis by ${manager.getCurrentProvider()} · details from ${info.source}`
     : `AI synopsis by ${manager.getCurrentProvider()} · no catalog record found`;
-  return bookMessage(profile, info, query.title, text, footer);
+  return bookMessage(profile, info, query.title, text, footer, note);
+}
+
+/** The "showing results for" line when the match came from a corrected search. */
+function noteFor(lookup: BookLookup): string | undefined {
+  return lookup.info && lookup.correctedFrom ? correctionNote(lookup.correctedFrom, lookup.info) : undefined;
+}
+
+/** Search the guide sites for the catalog title when we have one, else what was typed. */
+function linkQuery(info: BookInfo | null, typed: BookQuery): BookQuery {
+  return info ? { title: info.title, author: info.authors[0] } : typed;
 }
 
 /** Synopses for many titles in parallel; results keep input order. */
@@ -72,8 +93,9 @@ export async function batchSynopses(titles: string[]): Promise<SynopsisResult[]>
 export async function discussionFor(rawTitle: string): Promise<BotMessage> {
   const profile = getBotProfile();
   const query = parseBookQuery(rawTitle);
-  const info = await lookupBook(rawTitle);
-  const links = discussionGuideLinks(query);
+  const lookup = await lookupBook(rawTitle);
+  const { info } = lookup;
+  const links = discussionGuideLinks(linkQuery(info, query));
 
   if (!profile.ai) {
     return sourceLinksMessage(
@@ -83,12 +105,13 @@ export async function discussionFor(rawTitle: string): Promise<BotMessage> {
       'Discussion guides',
       'Here are two good places to find reading guides and discussion questions for this book:',
       links,
-      info
+      info,
+      noteFor(lookup)
     );
   }
 
   const provider = getProviderManager().getProvider();
-  const questions = await provider.generate(query.title, info ? bookContext(info) : undefined, 'discussion');
+  const questions = await provider.generate(info?.title || query.title, info ? bookContext(info) : undefined, 'discussion');
   return textMessage(
     `# Discussion Questions: ${info?.title || query.title}\n\n${questions}\n\n📎 Human-written guides: ${linkLine(links)}`
   );
@@ -102,10 +125,11 @@ export async function discussionFor(rawTitle: string): Promise<BotMessage> {
 export async function contentWarningsFor(rawTitle: string): Promise<BotMessage> {
   const profile = getBotProfile();
   const query = parseBookQuery(rawTitle);
-  const links = contentWarningLinks(query);
+  const lookup = await lookupBook(rawTitle);
+  const { info } = lookup;
+  const links = contentWarningLinks(linkQuery(info, query));
 
   if (!profile.ai) {
-    const info = await lookupBook(rawTitle);
     return sourceLinksMessage(
       profile,
       rawTitle,
@@ -113,12 +137,13 @@ export async function contentWarningsFor(rawTitle: string): Promise<BotMessage> 
       'Content warnings',
       'Here are two places to check for content warnings on this book:',
       links,
-      info
+      info,
+      noteFor(lookup)
     );
   }
 
   const provider = getProviderManager().getProvider();
-  const warnings = await provider.generate(query.title, undefined, 'content-warnings');
+  const warnings = await provider.generate(info?.title || query.title, undefined, 'content-warnings');
   return textMessage(`${warnings}\n\n📎 Reader-sourced warnings: ${linkLine(links)}`);
 }
 

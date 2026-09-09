@@ -3,7 +3,7 @@
  * https://openlibrary.org/dev/docs/api/search
  */
 import { BookInfo, BookQuery } from './types';
-import { normalizeTitle, stripHtml } from './query';
+import { compactTitle, stripHtml } from './query';
 
 const USER_AGENT = 'Dewey-BookBot/1.0 (https://github.com/logancrecraft/dewey)';
 const TIMEOUT_MS = 15000;
@@ -77,16 +77,18 @@ export function coverUrl(coverId: number, size: 'S' | 'M' | 'L' = 'M'): string {
 }
 
 /**
- * Pick the best of several search hits: an exact (normalized) title match
- * beats anything else, then the most-rated, then the most-published.
+ * Pick the best of several search hits: an exact title match (ignoring case,
+ * punctuation, and word boundaries) beats anything else, then a title that
+ * starts with the query, then the most-rated, then the most-published.
  */
 export function pickBestDoc(docs: SearchDoc[], query: BookQuery): SearchDoc | undefined {
   if (docs.length === 0) return undefined;
-  const wanted = normalizeTitle(query.title);
+  const wanted = compactTitle(query.title);
   const score = (d: SearchDoc): number => {
     let s = 0;
-    if (normalizeTitle(d.title) === wanted) s += 1_000_000;
-    else if (normalizeTitle(d.title).startsWith(wanted)) s += 100_000;
+    const have = compactTitle(d.title);
+    if (have === wanted) s += 1_000_000;
+    else if (have.startsWith(wanted)) s += 100_000;
     s += (d.ratings_count || 0) * 10;
     s += d.edition_count || 0;
     return s;
@@ -142,10 +144,11 @@ export function descriptionFromWork(work: WorkRecord): string | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
-export async function searchOpenLibrary(query: BookQuery): Promise<BookInfo | null> {
+/** Raw search hits for a query, without the per-work description fetch. */
+export async function searchOpenLibraryDocs(query: BookQuery, limit = 5): Promise<SearchDoc[]> {
   const params = new URLSearchParams({
     title: query.title,
-    limit: '5',
+    limit: String(limit),
     fields: SEARCH_FIELDS,
   });
   if (query.author) params.set('author', query.author);
@@ -153,12 +156,21 @@ export async function searchOpenLibrary(query: BookQuery): Promise<BookInfo | nu
   const result = await getJson<{ docs: SearchDoc[] }>(
     `https://openlibrary.org/search.json?${params.toString()}`
   );
-  const doc = pickBestDoc(result.docs || [], query);
-  if (!doc) return null;
+  return result.docs || [];
+}
 
-  const info = docToBookInfo(doc);
+/** Search hits as BookInfo, in catalog order, without descriptions. */
+export async function searchOpenLibraryCandidates(query: BookQuery, limit = 20): Promise<BookInfo[]> {
+  const docs = await searchOpenLibraryDocs(query, limit);
+  return docs.map(docToBookInfo);
+}
+
+/** Fill in the description (and a cover, if missing) from the work record. */
+export async function enrichFromWork(info: BookInfo): Promise<BookInfo> {
+  const key = info.url.replace('https://openlibrary.org', '');
+  if (!key.startsWith('/works/')) return info;
   try {
-    const work = await getJson<WorkRecord>(`https://openlibrary.org${doc.key}.json`);
+    const work = await getJson<WorkRecord>(`https://openlibrary.org${key}.json`);
     info.description = descriptionFromWork(work);
     if (!info.coverUrl && work.covers?.length) {
       info.coverUrl = coverUrl(work.covers[0]);
@@ -167,4 +179,10 @@ export async function searchOpenLibrary(query: BookQuery): Promise<BookInfo | nu
     console.warn('Open Library work fetch failed:', error);
   }
   return info;
+}
+
+export async function searchOpenLibrary(query: BookQuery): Promise<BookInfo | null> {
+  const doc = pickBestDoc(await searchOpenLibraryDocs(query), query);
+  if (!doc) return null;
+  return enrichFromWork(docToBookInfo(doc));
 }

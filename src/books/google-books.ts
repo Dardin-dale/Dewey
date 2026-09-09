@@ -4,7 +4,7 @@
  * an enhancement rather than a dependency.
  */
 import { BookInfo, BookQuery } from './types';
-import { stripHtml } from './query';
+import { stripHtml, titleSimilarity } from './query';
 
 const TIMEOUT_MS = 10000;
 
@@ -49,7 +49,7 @@ export async function searchGoogleBooks(query: BookQuery, apiKey: string): Promi
   if (query.author) q += ` inauthor:"${query.author}"`;
   const params = new URLSearchParams({
     q,
-    maxResults: '3',
+    maxResults: '5',
     printType: 'books',
     key: apiKey,
   });
@@ -60,7 +60,17 @@ export async function searchGoogleBooks(query: BookQuery, apiKey: string): Promi
     throw new Error(`Google Books ${response.status}`);
   }
   const data = (await response.json()) as { items?: Volume[] };
-  const withDescription = data.items?.find((i) => i.volumeInfo.description);
-  const item = withDescription || data.items?.[0];
-  return item ? volumeToBookInfo(item) : null;
+  return pickBestVolume(data.items || [], query);
+}
+
+/**
+ * The volume whose title is closest to the query; among equally close
+ * titles, one with a description wins.
+ */
+export function pickBestVolume(items: Volume[], query: BookQuery): BookInfo | null {
+  if (items.length === 0) return null;
+  const score = (v: Volume): number =>
+    titleSimilarity(query.title, v.volumeInfo.title) + (v.volumeInfo.description ? 0.01 : 0);
+  const best = [...items].sort((a, b) => score(b) - score(a))[0];
+  return volumeToBookInfo(best);
 }

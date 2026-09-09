@@ -1,6 +1,18 @@
-import { parseBookQuery, normalizeTitle, stripHtml, mergeBookInfo, bookContext, BookInfo } from '../src/books';
+import {
+  parseBookQuery,
+  normalizeTitle,
+  compactTitle,
+  titleSimilarity,
+  stripHtml,
+  mergeBookInfo,
+  bookContext,
+  lookupBook,
+  relaxedQuery,
+  BookInfo,
+} from '../src/books';
+import { suggestSpelling } from '../src/books/wikipedia';
 import { pickBestDoc, docToBookInfo, descriptionFromWork, searchOpenLibrary, cleanTitle, dedupeSubjects } from '../src/books/open-library';
-import { volumeToBookInfo } from '../src/books/google-books';
+import { volumeToBookInfo, pickBestVolume } from '../src/books/google-books';
 import { storyGraphSearchUrl, readingGroupGuidesSearchUrl, linkLine, discussionGuideLinks } from '../src/books/links';
 
 describe('parseBookQuery', () => {
@@ -140,5 +152,141 @@ describe('links', () => {
   });
   test('linkLine renders Discord markdown links', () => {
     expect(linkLine(discussionGuideLinks({ title: 'Dune' }))).toMatch(/^\[ReadingGroupGuides\]\(https:.+\) · \[LitLovers\]\(https:.+\)$/);
+  });
+});
+
+describe('title similarity', () => {
+  test('ignores case, punctuation, and word boundaries', () => {
+    expect(compactTitle('Blood over Bright Haven')).toBe('bloodoverbrighthaven');
+    expect(titleSimilarity('blood over brighthaven', 'Blood over Bright Haven')).toBe(1);
+  });
+  test('treats a subtitle as a near-exact match, but not a short prefix', () => {
+    expect(titleSimilarity('Project Hail Mary', 'Project Hail Mary: A Novel')).toBe(0.9);
+    expect(titleSimilarity('the', 'The Martian')).toBeLessThan(0.5);
+  });
+  test('scores unrelated titles low', () => {
+    expect(titleSimilarity('Dune', 'Pride and Prejudice')).toBeLessThan(0.3);
+  });
+});
+
+describe('relaxedQuery', () => {
+  test('drops the longest word', () => {
+    expect(relaxedQuery({ title: 'blood over brighthaven' })).toEqual({ title: 'blood over' });
+  });
+  test('gives up when too little would remain', () => {
+    expect(relaxedQuery({ title: 'the martain' })).toBeNull();
+    expect(relaxedQuery({ title: 'dune mesiah' })).toEqual({ title: 'dune' });
+    expect(relaxedQuery({ title: 'Dune' })).toBeNull();
+  });
+});
+
+describe('Google Books ranking', () => {
+  test('picks the volume whose title matches, not just the first hit', () => {
+    const items = [
+      { volumeInfo: { title: 'Monte Carlo Simulation of Entry in the Martain [sic] Atmosphere', description: 'x' } },
+      { volumeInfo: { title: 'The Martian', authors: ['Andy Weir'] } },
+    ];
+    expect(pickBestVolume(items, { title: 'The Martian' })?.title).toBe('The Martian');
+  });
+});
+
+describe('lookupBook fallback chain', () => {
+  const originalEnv = process.env;
+  const brightHaven = { key: '/works/OL9W', title: 'Blood over Bright Haven', author_name: ['M. L. Wang'], ratings_count: 4 };
+  const martian = { key: '/works/OL8W', title: 'The Martian', author_name: ['Andy Weir'], ratings_count: 900 };
+
+  /** Route fetches by URL: Open Library search, Open Library work, Wikipedia. */
+  function mockFetch(routes: { search: (title: string) => any[]; suggestion?: string | null }) {
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (url: any) => {
+      const u = String(url);
+      calls.push(u);
+      let body: any;
+      if (u.includes('openlibrary.org/search.json')) {
+        const title = new URL(u).searchParams.get('title') || '';
+        body = { docs: routes.search(title) };
+      } else if (u.includes('openlibrary.org/works/')) {
+        body = { description: 'A description.' };
+      } else if (u.includes('wikipedia.org')) {
+        body = { query: { searchinfo: routes.suggestion ? { suggestion: routes.suggestion } : {} } };
+      } else {
+        throw new Error(`unexpected fetch ${u}`);
+      }
+      return { ok: true, json: async () => body } as any;
+    }) as any;
+    return calls;
+  }
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env.GOOGLE_BOOKS_API_KEY;
+  });
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  test('an exact hit needs no correction', async () => {
+    const calls = mockFetch({ search: (t) => (t === 'The Martian' ? [martian] : []) });
+    const result = await lookupBook('The Martian');
+    expect(result.info?.title).toBe('The Martian');
+    expect(result.correctedFrom).toBeUndefined();
+    expect(calls.some((c) => c.includes('wikipedia'))).toBe(false);
+  });
+
+  test('a misspelling is fixed via the spelling suggestion and verified against the catalog', async () => {
+    mockFetch({ search: (t) => (t === 'the martian' ? [martian] : []), suggestion: 'the martian' });
+    const result = await lookupBook('the martain');
+    expect(result.info?.title).toBe('The Martian');
+    expect(result.info?.description).toBe('A description.');
+    expect(result.correctedFrom).toBe('the martain');
+  });
+
+  test('a joined word is found by the relaxed search and space-insensitive match', async () => {
+    mockFetch({
+      search: (t) => (t === 'blood over' ? [{ key: '/works/OL1W', title: 'Blood over Water' }, brightHaven] : []),
+      suggestion: null,
+    });
+    const result = await lookupBook('blood over brighthaven');
+    expect(result.info?.title).toBe('Blood over Bright Haven');
+    expect(result.correctedFrom).toBe('blood over brighthaven');
+  });
+
+  test('an unconvincing spelling suggestion is not trusted', async () => {
+    mockFetch({ search: (t) => (t === 'blood over bright heaven' ? [{ key: '/works/OL2W', title: 'Heaven' }] : []), suggestion: 'blood over bright heaven' });
+    const result = await lookupBook('blood over brighthavn');
+    expect(result.info).toBeNull();
+  });
+
+  test('near misses come back as suggestions, deduped by work', async () => {
+    mockFetch({
+      search: (t) =>
+        t === 'blood over'
+          ? [
+              { key: '/works/OL1W', title: 'Blood over Water', author_name: ['S. F. Nightingale'], ratings_count: 3 },
+              { key: '/works/OL2W', title: 'Blood over Texas', author_name: ['Sanford H. Montaigne'] },
+              { key: '/works/OL3W', title: 'Blood Over Water', author_name: ['S. F. Nightingale'] },
+              { key: '/works/OL4W', title: 'Blood Pressure Log Book' },
+            ]
+          : [],
+      suggestion: null,
+    });
+    const result = await lookupBook('blood over brighthaven');
+    expect(result.info).toBeNull();
+    expect(result.suggestions.map((s) => s.title)).toEqual(['Blood over Water', 'Blood over Texas']);
+  });
+
+  test('a close misspelling of a real title is matched, not merely suggested', async () => {
+    mockFetch({
+      search: (t) => (t === 'dune' ? [{ key: '/works/OL3W', title: 'Dune Messiah', author_name: ['Frank Herbert'] }] : []),
+      suggestion: null,
+    });
+    const result = await lookupBook('dune mesiah');
+    expect(result.info?.title).toBe('Dune Messiah');
+    expect(result.correctedFrom).toBe('dune mesiah');
+  });
+
+  test('suggestSpelling ignores a suggestion equal to the input', async () => {
+    mockFetch({ search: () => [], suggestion: 'Dune' });
+    await expect(suggestSpelling('dune')).resolves.toBeNull();
   });
 });

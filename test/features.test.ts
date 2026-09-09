@@ -52,7 +52,7 @@ describe('features on Marian (AI-free)', () => {
   });
 
   test('synopsis is the publisher description with cover and attribution', async () => {
-    lookupBook.mockResolvedValue(dune);
+    lookupBook.mockResolvedValue({ info: dune, suggestions: [] });
     const message = await synopsisFor('Dune');
     const embed = message.embeds![0];
     expect(embed.title).toBe('Dune');
@@ -65,14 +65,33 @@ describe('features on Marian (AI-free)', () => {
   });
 
   test('synopsis for an unknown book links to an Open Library search', async () => {
-    lookupBook.mockResolvedValue(null);
+    lookupBook.mockResolvedValue({ info: null, suggestions: [] });
     const message = await synopsisFor('Nonexistent Book');
     expect(message.content).toContain("couldn't find **Nonexistent Book**");
     expect(message.content).toContain('https://openlibrary.org/search?title=Nonexistent%20Book');
   });
 
+  test('a corrected match says what it searched for, and links use the catalog title', async () => {
+    lookupBook.mockResolvedValue({ info: dune, correctedFrom: 'dnue', suggestions: [] });
+    const message = await synopsisFor('dnue');
+    expect(message.content).toContain('Showing results for **Dune** (searched for "dnue")');
+    expect(message.embeds![0].title).toBe('Dune');
+
+    const warnings = await contentWarningsFor('dnue');
+    expect(warnings.content).toContain('Showing results for **Dune**');
+    expect(warnings.embeds![0].fields![0].value).toContain('search_term=Dune%20Frank%20Herbert');
+  });
+
+  test('a miss with near misses offers "did you mean"', async () => {
+    lookupBook.mockResolvedValue({ info: null, suggestions: [{ ...dune, title: 'Dune Messiah' }] });
+    const message = await synopsisFor('Dune Mesiah');
+    expect(message.content).toContain("couldn't find **Dune Mesiah**");
+    expect(message.content).toContain('Did you mean:');
+    expect(message.content).toContain('[Dune Messiah](https://openlibrary.org/works/OL1W) by Frank Herbert (1965)');
+  });
+
   test('discussion and content warnings are link cards', async () => {
-    lookupBook.mockResolvedValue(dune);
+    lookupBook.mockResolvedValue({ info: dune, suggestions: [] });
     const discussion = await discussionFor('Dune');
     expect(discussion.embeds![0].fields?.map((f) => f.name)).toEqual(['ReadingGroupGuides', 'LitLovers']);
     const warnings = await contentWarningsFor('Dune');
@@ -98,7 +117,7 @@ describe('features on Dewey (AI)', () => {
   });
 
   test('synopsis grounds the model on the catalog record and keeps the card', async () => {
-    lookupBook.mockResolvedValue(dune);
+    lookupBook.mockResolvedValue({ info: dune, suggestions: [] });
     const { getProviderManager } = require('../src/llm/provider');
     const generateSynopsis = jest.fn().mockResolvedValue('An AI synopsis.');
     jest.spyOn(getProviderManager(), 'generateSynopsis').mockImplementation(generateSynopsis);
@@ -112,7 +131,7 @@ describe('features on Dewey (AI)', () => {
   });
 
   test('very long AI text moves to content so nothing is truncated', async () => {
-    lookupBook.mockResolvedValue(dune);
+    lookupBook.mockResolvedValue({ info: dune, suggestions: [] });
     const { getProviderManager } = require('../src/llm/provider');
     jest.spyOn(getProviderManager(), 'generateSynopsis').mockResolvedValue('x'.repeat(5000));
     const message = await synopsisFor('Dune');
@@ -121,7 +140,7 @@ describe('features on Dewey (AI)', () => {
   });
 
   test('discussion appends human-written guide links', async () => {
-    lookupBook.mockResolvedValue(dune);
+    lookupBook.mockResolvedValue({ info: dune, suggestions: [] });
     const { getProviderManager } = require('../src/llm/provider');
     jest.spyOn(getProviderManager(), 'getProvider').mockReturnValue({
       name: 'gemini',

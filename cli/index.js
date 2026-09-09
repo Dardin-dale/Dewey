@@ -92,11 +92,15 @@ program
   .action(async (title) => {
     const { lookupBook } = require('../src/books');
     console.log(chalk.gray(`Looking up: ${title}\n`));
-    const info = await lookupBook(title);
+    const { info, correctedFrom, suggestions } = await lookupBook(title);
     if (!info) {
       console.log(chalk.yellow('Not found.'));
+      for (const s of suggestions) {
+        console.log(chalk.gray(`  Did you mean: ${s.title}${s.authors.length ? ` by ${s.authors.join(', ')}` : ''}`));
+      }
       return;
     }
+    if (correctedFrom) console.log(chalk.gray(`Searched for "${correctedFrom}", showing "${info.title}"\n`));
     const { description, ...rest } = info;
     console.log(rest);
     console.log(chalk.cyan('─'.repeat(80)));
