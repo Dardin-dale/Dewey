@@ -10,6 +10,7 @@ import {
   relaxedQuery,
   bookQueryCandidates,
   plausibleFor,
+  expandAbbreviations,
   BookInfo,
 } from '../src/books';
 import { suggestSpelling } from '../src/books/wikipedia';
@@ -335,6 +336,31 @@ describe('lookupBook fallback chain', () => {
     })(global.fetch as any)) as any;
     const result = await lookupBook('The Martian - Andy Wier');
     expect(result.info?.title).toBe('The Martian');
+  });
+
+  test('an abbreviation the catalog spells out is expanded', async () => {
+    const mountChar = { key: '/works/OL5W', title: 'The library at Mount Char', author_name: ['Scott Hawkins'] };
+    mockFetch({ search: (t) => (t === 'The Library at Mount Char' ? [mountChar] : []) });
+    expect(expandAbbreviations('The Library at Mt Char')).toBe('The Library at Mount Char');
+    expect(expandAbbreviations('Dune')).toBeNull();
+    const result = await lookupBook('The Library at Mt Char - Scott Hawkins');
+    expect(result.info?.title).toBe('The library at Mount Char');
+  });
+
+  test('a partial title is found among the named author\'s works, not as some other book', async () => {
+    const other = { key: '/works/OL4W', title: 'Hail Mary?', author_name: ['Maurice Hamington'] };
+    const project = { key: '/works/OL3W', title: 'Project Hail Mary', author_name: ['Andy Weir'] };
+    global.fetch = jest.fn(async (url: any) => {
+      const u = String(url);
+      if (u.includes('/works/')) return { ok: true, json: async () => ({ description: 'A description.' }) } as any;
+      if (u.includes('wikipedia.org')) return { ok: true, json: async () => ({ query: { searchinfo: {} } }) } as any;
+      const p = new URL(u).searchParams;
+      const docs = !p.get('title') && p.get('author') === 'Andy Weir' ? [martian, project] : p.get('title') === 'Hail Mary' && !p.get('author') ? [other] : [];
+      return { ok: true, json: async () => ({ docs }) } as any;
+    }) as any;
+    const result = await lookupBook('Hail Mary - Andy Weir');
+    expect(result.info?.title).toBe('Project Hail Mary');
+    expect(result.correctedFrom).toBe('Hail Mary');
   });
 
   test('an exact hit needs no correction', async () => {

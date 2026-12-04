@@ -184,6 +184,23 @@ function makeQuery(title: string, author?: string): BookQuery | null {
   return a ? { title: t, author: a } : { title: t };
 }
 
+const ABBREVIATIONS: Array<[RegExp, string]> = [
+  [/\bmt\b\.?/gi, 'Mount'],
+  [/\bst\b\.?/gi, 'Saint'],
+  [/\bdr\b\.?/gi, 'Doctor'],
+  [/\bft\b\.?/gi, 'Fort'],
+  [/\bvs\b\.?/gi, 'versus'],
+  [/\s*&\s*/g, ' and '],
+];
+
+/** The title with "Mt", "St", "&" and the like spelled out, or null if it has none. */
+export function expandAbbreviations(title: string): string | null {
+  let out = title;
+  for (const [pattern, word] of ABBREVIATIONS) out = out.replace(pattern, word);
+  out = out.replace(/\s+/g, ' ').trim();
+  return out !== title.trim() ? out : null;
+}
+
 /** Lowercase, strip punctuation, collapse whitespace, for fuzzy title equality. */
 export function normalizeTitle(title: string): string {
   return title

@@ -159,6 +159,13 @@ export async function searchOpenLibraryDocs(query: BookQuery, limit = 5): Promis
   return result.docs || [];
 }
 
+/** An author's works as BookInfo, without descriptions, for matching a title the catalog spells differently. */
+export async function searchOpenLibraryByAuthor(author: string, limit = 50): Promise<BookInfo[]> {
+  const params = new URLSearchParams({ author, limit: String(limit), fields: SEARCH_FIELDS });
+  const result = await getJson<{ docs: SearchDoc[] }>(`https://openlibrary.org/search.json?${params.toString()}`);
+  return (result.docs || []).map(docToBookInfo);
+}
+
 /** Search hits as BookInfo, in catalog order, without descriptions. */
 export async function searchOpenLibraryCandidates(query: BookQuery, limit = 20): Promise<BookInfo[]> {
   const docs = await searchOpenLibraryDocs(query, limit);

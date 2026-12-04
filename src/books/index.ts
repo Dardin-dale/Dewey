@@ -4,8 +4,8 @@
  * is configured.
  */
 import { BookInfo, BookLookup, BookQuery } from './types';
-import { bookQueryCandidates, compactTitle, parseBookQuery, titleSimilarity } from './query';
-import { enrichFromWork, searchOpenLibrary, searchOpenLibraryCandidates } from './open-library';
+import { bookQueryCandidates, compactTitle, expandAbbreviations, parseBookQuery, titleSimilarity } from './query';
+import { enrichFromWork, searchOpenLibrary, searchOpenLibraryByAuthor, searchOpenLibraryCandidates } from './open-library';
 import { searchGoogleBooks } from './google-books';
 import { suggestSpelling } from './wikipedia';
 
@@ -24,6 +24,11 @@ const MAX_SUGGESTIONS = 3;
  *
  *   1. Open Library, each way of reading what was typed ("A - B" may be
  *      title-author, author-title, or one long title), most likely first.
+ *   2. Open Library, each reading with abbreviations spelled out
+ *      ("Mt Char" -> "Mount Char"), since the catalog matches whole words.
+ *   3. When an author was given, that author's works, ranked by similarity
+ *      to the typed title.
+ *   Then, for the title alone:
  *   2. Open Library, the title after Wikipedia's spelling suggestion
  *      ("blood over brighthaven" -> "blood over bright haven").
  *   3. Open Library, the title minus its longest word, ranked by similarity
@@ -37,15 +42,40 @@ export async function lookupBook(raw: string): Promise<BookLookup> {
   const readings = bookQueryCandidates(raw);
   const query = parseBookQuery(raw);
 
-  for (const reading of readings) {
+  // A reading that is another one minus its author ("Hail Mary" out of
+  // "Hail Mary - Andy Weir") is a last resort: it waits until the author's
+  // own works have been checked, or it would find some other "Hail Mary".
+  const isBare = (r: BookQuery) => !r.author && readings.some((o) => o.author && o.title === r.title);
+  const bare = readings.filter(isBare);
+  const first = readings.filter((r) => !isBare(r));
+
+  for (const reading of first) {
     const exact = await tryOpenLibrary(reading);
     if (exact && (readings.length === 1 || plausibleFor(reading, exact))) return finish(reading, exact);
+  }
+
+  for (const reading of first) {
+    const expanded = expandAbbreviations(reading.title);
+    if (!expanded) continue;
+    const spelledOut = { ...reading, title: expanded };
+    const hit = await tryOpenLibrary(spelledOut);
+    if (hit && plausibleFor(spelledOut, hit)) return finish(spelledOut, hit);
+  }
+
+  const byAuthor = await authorCandidates(readings);
+  if (byAuthor[0] && byAuthor[0].similarity >= CONFIDENT_MATCH) {
+    return finish(query, await enrichFromWork(byAuthor[0].info), query.title);
+  }
+
+  for (const reading of bare) {
+    const hit = await tryOpenLibrary(reading);
+    if (hit && plausibleFor(reading, hit)) return finish(reading, hit);
   }
 
   const corrected = await trySpellingCorrection(query);
   if (corrected) return finish(corrected.query, corrected.info, query.title);
 
-  const near = await relaxedCandidates(query);
+  const near = mergeCandidates(byAuthor, await relaxedCandidates(query));
   const best = near[0];
   if (best && best.similarity >= CONFIDENT_MATCH) {
     return finish(query, await enrichFromWork(best.info), query.title);
@@ -75,10 +105,13 @@ export function plausibleFor(reading: BookQuery, info: BookInfo): boolean {
     const found = compactTitle(info.title.replace(LEADING_ARTICLE, ''));
     if (!reading.author || !typed || !found.startsWith(typed)) return false;
   }
-  if (!reading.author) return true;
-  const wanted = nameWords(reading.author);
+  return !reading.author || plausibleAuthor(reading.author, info);
+}
+
+/** The typed author shares a name (accents and initials aside) with one of the book's. */
+function plausibleAuthor(author: string, info: BookInfo): boolean {
   const have = new Set(info.authors.flatMap(nameWords));
-  return wanted.some((w) => have.has(w));
+  return nameWords(author).some((w) => have.has(w));
 }
 
 const LEADING_ARTICLE = /^\s*(?:the|an?)\s+/i;
@@ -136,6 +169,45 @@ const STOPWORDS = new Set(['the', 'and', 'of', 'a', 'an', 'in', 'on', 'to', 'for
 interface ScoredCandidate {
   info: BookInfo;
   similarity: number;
+}
+
+/**
+ * For readings that name an author: that author's works whose titles resemble
+ * the typed one, most similar first. Finds a book whose catalog title differs
+ * from what was typed in a way a title search cannot bridge.
+ */
+async function authorCandidates(readings: BookQuery[]): Promise<ScoredCandidate[]> {
+  let scored: ScoredCandidate[] = [];
+  for (const reading of readings.filter((r) => r.author).slice(0, 2)) {
+    let works: BookInfo[] = [];
+    try {
+      works = await searchOpenLibraryByAuthor(reading.author!);
+    } catch (error) {
+      console.warn('Open Library author lookup failed:', error);
+    }
+    const typed = compactTitle(reading.title);
+    const matches = works
+      .map((info) => {
+        // With the author confirmed, a typed title found inside the catalog's is a match:
+        // "Hail Mary" by Andy Weir is "Project Hail Mary".
+        const partial = typed.length >= 5 && compactTitle(info.title).includes(typed);
+        return { info, similarity: Math.max(titleSimilarity(reading.title, info.title), partial ? CONFIDENT_MATCH : 0) };
+      })
+      .filter((c) => c.similarity >= SUGGESTION_MIN && plausibleAuthor(reading.author!, c.info));
+    scored = mergeCandidates(scored, matches);
+    if (scored[0]?.similarity >= CONFIDENT_MATCH) break;
+  }
+  return scored;
+}
+
+/** Two candidate lists as one: deduped by work, most similar first, then most rated. */
+function mergeCandidates(a: ScoredCandidate[], b: ScoredCandidate[]): ScoredCandidate[] {
+  const out: ScoredCandidate[] = [];
+  const sorted = [...a, ...b].sort(
+    (x, y) => y.similarity - x.similarity || (y.info.ratingsCount || 0) - (x.info.ratingsCount || 0)
+  );
+  for (const c of sorted) if (!out.some((o) => sameBook(o.info, c.info))) out.push(c);
+  return out;
 }
 
 /** Near misses from the relaxed search, deduped, most similar first. */
