@@ -44,9 +44,27 @@ export function volumeToBookInfo(volume: Volume): BookInfo {
   };
 }
 
+/**
+ * Search by title phrase first. If nothing there is a close match, also
+ * search the words loosely: Google then forgives abbreviations and typos
+ * ("Mt Char" finds "Mount Char"). The closest title across both wins, and
+ * the caller checks it resembles what was typed.
+ */
 export async function searchGoogleBooks(query: BookQuery, apiKey: string): Promise<BookInfo | null> {
-  let q = `intitle:"${query.title}"`;
-  if (query.author) q += ` inauthor:"${query.author}"`;
+  let phrase = `intitle:"${query.title}"`;
+  if (query.author) phrase += ` inauthor:"${query.author}"`;
+  const loose = query.author ? `${query.title} ${query.author}` : query.title;
+
+  const items = await fetchVolumes(phrase, apiKey);
+  const best = pickBestVolume(items, query);
+  if (best && titleSimilarity(query.title, best.title) >= CLOSE_MATCH) return best;
+  return pickBestVolume([...items, ...(await fetchVolumes(loose, apiKey))], query);
+}
+
+/** Title similarity at which the phrase search is trusted without a second, looser search. */
+const CLOSE_MATCH = 0.8;
+
+async function fetchVolumes(q: string, apiKey: string): Promise<Volume[]> {
   const params = new URLSearchParams({
     q,
     maxResults: '5',
@@ -60,7 +78,7 @@ export async function searchGoogleBooks(query: BookQuery, apiKey: string): Promi
     throw new Error(`Google Books ${response.status}`);
   }
   const data = (await response.json()) as { items?: Volume[] };
-  return pickBestVolume(data.items || [], query);
+  return data.items || [];
 }
 
 /**

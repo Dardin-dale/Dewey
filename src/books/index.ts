@@ -15,6 +15,8 @@ export * from './links';
 
 /** Similarity at or above which a corrected or relaxed match is shown as the answer. */
 export const CONFIDENT_MATCH = 0.8;
+/** Similarity at or above which a match is shown as the answer when its author is the one typed. */
+const AUTHOR_VOUCHED_MATCH = 0.65;
 /** Similarity at or above which a near miss is worth offering as "did you mean". */
 const SUGGESTION_MIN = 0.5;
 const MAX_SUGGESTIONS = 3;
@@ -33,7 +35,8 @@ const MAX_SUGGESTIONS = 3;
  *      ("blood over brighthaven" -> "blood over bright haven").
  *   3. Open Library, the title minus its longest word, ranked by similarity
  *      to what was typed. Catches joined/split words and one bad word.
- *   4. Google Books, when a key is configured.
+ *   4. Google Books, when a key is configured: exact title phrase, then a
+ *      loose search of the words.
  *
  * A match from steps 2 to 4 must look like the typed title to be returned as
  * `info`; anything close but not convincing comes back as `suggestions`.
@@ -85,7 +88,12 @@ export async function lookupBook(raw: string): Promise<BookLookup> {
   const google = await tryGoogleBooks(query);
   if (google) {
     const similarity = titleSimilarity(query.title, google.title);
-    if (similarity >= CONFIDENT_MATCH) return { info: google, suggestions: [] };
+    // A matching author vouches for a title that is close but not near-exact.
+    const vouched = !!query.author && plausibleAuthor(query.author, google) && similarity >= AUTHOR_VOUCHED_MATCH;
+    if (similarity >= CONFIDENT_MATCH || vouched) {
+      const correctedFrom = compactTitle(query.title) === compactTitle(google.title) ? undefined : query.title;
+      return { info: google, correctedFrom, suggestions: [] };
+    }
     if (similarity >= SUGGESTION_MIN && !suggestions.some((s) => sameBook(s, google))) {
       suggestions.push(google);
     }

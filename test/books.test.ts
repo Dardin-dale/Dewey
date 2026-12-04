@@ -15,7 +15,7 @@ import {
 } from '../src/books';
 import { suggestSpelling } from '../src/books/wikipedia';
 import { pickBestDoc, docToBookInfo, descriptionFromWork, searchOpenLibrary, cleanTitle, dedupeSubjects } from '../src/books/open-library';
-import { volumeToBookInfo, pickBestVolume } from '../src/books/google-books';
+import { volumeToBookInfo, pickBestVolume, searchGoogleBooks } from '../src/books/google-books';
 import { storyGraphSearchUrl, readingGroupGuidesSearchUrl, linkLine, discussionGuideLinks } from '../src/books/links';
 
 describe('parseBookQuery', () => {
@@ -273,6 +273,33 @@ describe('Google Books ranking', () => {
       { volumeInfo: { title: 'The Martian', authors: ['Andy Weir'] } },
     ];
     expect(pickBestVolume(items, { title: 'The Martian' })?.title).toBe('The Martian');
+  });
+});
+
+describe('Google Books search', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+  const vol = (title: string, author: string) => ({ volumeInfo: { title, authors: [author] } });
+
+  test('a weak phrase result triggers a loose search, and the closest title wins', async () => {
+    const queries: string[] = [];
+    global.fetch = jest.fn(async (url: any) => {
+      const q = new URL(String(url)).searchParams.get('q') || '';
+      queries.push(q);
+      const items = q.startsWith('intitle:') ? [vol('The Land of Scott & Burns', 'Walter Scott')] : [vol('The Library at Mount Char', 'Scott Hawkins')];
+      return { ok: true, json: async () => ({ items }) } as any;
+    }) as any;
+    const found = await searchGoogleBooks({ title: 'The Library at Mt Char', author: 'Scott Hawkins' }, 'key');
+    expect(found?.title).toBe('The Library at Mount Char');
+    expect(queries).toEqual(['intitle:"The Library at Mt Char" inauthor:"Scott Hawkins"', 'The Library at Mt Char Scott Hawkins']);
+  });
+
+  test('a close phrase result needs no second search', async () => {
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ items: [vol('Dune', 'Frank Herbert')] }) })) as any;
+    expect((await searchGoogleBooks({ title: 'Dune' }, 'key'))?.title).toBe('Dune');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
 
