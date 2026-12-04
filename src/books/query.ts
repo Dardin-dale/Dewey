@@ -18,7 +18,7 @@ function isAmbiguous(raw: string): boolean {
   if (SEPARATOR.test(text)) return false;
   const by = text.match(BY);
   if (by) return !isMarkedBy(text, by);
-  return !/[(\[][^()\[\]]+[)\]]$/.test(text) && !QUOTED_THEN_NAME.test(raw.trim());
+  return !/[(\[][^()\[\]]+[)\]]?$/.test(text) && !QUOTED_THEN_NAME.test(raw.trim());
 }
 
 /**
@@ -70,7 +70,8 @@ export function bookQueryCandidates(raw: string): BookQuery[] {
   }
 
   // "Title (Author)" / "Title [Author]", but not "Title (Book 2)" or "Title (1965)"
-  const paren = text.match(/^(.+?)\s*[(\[]([^()\[\]]+)[)\]]$/);
+  // The closing bracket is optional: pasted text is often cut off mid-way.
+  const paren = text.match(/^(.+?)\s*[(\[]([^()\[\]]+)[)\]]?$/);
   if (paren && looksLikeName(paren[2]) && !EDITION_NOTE.test(paren[2].trim())) {
     add(paren[1], paren[2]);
     add(whole.title);

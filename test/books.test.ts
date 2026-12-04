@@ -63,6 +63,12 @@ describe('parseBookQuery', () => {
     expect(parseBookQuery(typed)).toEqual(dune);
   });
 
+  test('copes with text cut off mid-way', () => {
+    expect(parseBookQuery('Dune - Frank Herbert (')).toEqual({ title: 'Dune', author: 'Frank Herbert' });
+    expect(parseBookQuery('Dune - Frank Herbert (Paperback, 4')).toEqual({ title: 'Dune', author: 'Frank Herbert' });
+    expect(parseBookQuery('Dune (Frank Herbert')).toEqual({ title: 'Dune', author: 'Frank Herbert' });
+  });
+
   test('keeps hyphens, slashes, and numbers that belong to the title', () => {
     expect(bookQueryCandidates('Catch-22')).toEqual([{ title: 'Catch-22' }]);
     expect(bookQueryCandidates('11/22/63')).toEqual([{ title: '11/22/63' }]);
@@ -406,6 +412,22 @@ describe('lookupBook fallback chain', () => {
     expect(result.info?.source).toBe('Open Library');
     expect(result.info?.url).toBe('https://openlibrary.org/works/OL2W');
     expect(result.correctedFrom).toBe('Remarkbly Bright Creatures');
+  });
+
+  test('a longer typed title is matched to the shorter one the author\'s book is filed under', async () => {
+    const place = { key: '/works/OL1P', title: 'I Know A Place', author_name: ['Nat Cassidy'] };
+    const mary = { key: '/works/OL2P', title: 'Mary', author_name: ['Nat Cassidy'] };
+    global.fetch = jest.fn(async (url: any) => {
+      const u = String(url);
+      if (u.includes('/works/')) return { ok: true, json: async () => ({ description: 'A description.' }) } as any;
+      if (u.includes('wikipedia.org')) return { ok: true, json: async () => ({ query: { searchinfo: {} } }) } as any;
+      const p = new URL(u).searchParams;
+      const docs = !p.get('title') && p.get('author') === 'Nat Cassidy' ? [mary, place] : [];
+      return { ok: true, json: async () => ({ docs }) } as any;
+    }) as any;
+    const result = await lookupBook('I Know a Place and Other Dark Detours - Nat Cassidy (');
+    expect(result.info?.title).toBe('I Know A Place');
+    expect(result.correctedFrom).toBe('I Know a Place and Other Dark Detours');
   });
 
   test('an exact hit needs no correction', async () => {

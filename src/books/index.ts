@@ -216,10 +216,16 @@ async function authorCandidates(readings: BookQuery[]): Promise<ScoredCandidate[
     const typed = compactTitle(reading.title);
     const matches = works
       .map((info) => {
-        // With the author confirmed, a typed title found inside the catalog's is a match:
-        // "Hail Mary" by Andy Weir is "Project Hail Mary".
-        const partial = typed.length >= 5 && compactTitle(info.title).includes(typed);
-        return { info, similarity: Math.max(titleSimilarity(reading.title, info.title), partial ? CONFIDENT_MATCH : 0) };
+        // With the author confirmed, one title inside the other is a match. Typed
+        // inside cataloged: "Hail Mary" by Andy Weir is "Project Hail Mary". Cataloged
+        // opening the typed: "I Know a Place and Other Dark Detours" is filed as
+        // "I Know a Place". The longer the shared part, the better the match.
+        const found = compactTitle(info.title);
+        const partial =
+          (typed.length >= 5 && found.includes(typed)) || (found.length >= 6 && typed.startsWith(found));
+        const overlap = Math.min(typed.length, found.length) / Math.max(typed.length, found.length, 1);
+        const vouched = partial ? CONFIDENT_MATCH + 0.1 * overlap : 0;
+        return { info, similarity: Math.max(titleSimilarity(reading.title, info.title), vouched) };
       })
       .filter((c) => c.similarity >= SUGGESTION_MIN && plausibleAuthor(reading.author!, c.info));
     scored = mergeCandidates(scored, matches);
