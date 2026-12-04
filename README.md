@@ -34,7 +34,9 @@ search snippet.
 ### Slash Commands
 
 - **/synopsis [title]** - Book card with cover, author, year, page count, rating, and a synopsis.
-  Accepts `Title by Author` to disambiguate. Typos and joined words are handled: a miss on
+  Accepts an author to disambiguate, written most ways people write one: `Title by Author`,
+  `Title - Author` (any dash, `|`, `/`), `Title (Author)`, `Author - Title`, `"Title" Author`.
+  Ambiguous forms are tried each way against the catalog (`src/books/query.ts`). Typos and joined words are handled: a miss on
   Open Library retries with Wikipedia's spelling suggestion, then with the title minus its
   longest word ranked by similarity. A confident match says "Showing results for ..."; near
   misses come back as a "Did you mean" list (`src/books/index.ts`).

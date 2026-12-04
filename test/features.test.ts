@@ -28,6 +28,11 @@ describe('title parsing', () => {
     expect(simpleParseTitles('Dune\nEmma\n')).toEqual(['Dune', 'Emma']);
     expect(simpleParseTitles('Dune')).toEqual(['Dune']);
   });
+  test('keeps an author with its title', () => {
+    expect(simpleParseTitles('Dune, by Frank Herbert, Emma - Jane Austen')).toEqual(['Dune, by Frank Herbert', 'Emma - Jane Austen']);
+    expect(simpleParseTitles('Dune, Frank Herbert\nEmma, Jane Austen')).toEqual(['Dune, Frank Herbert', 'Emma, Jane Austen']);
+    expect(simpleParseTitles('Dune - Herbert; Emma - Austen')).toEqual(['Dune - Herbert', 'Emma - Austen']);
+  });
   test('detects conversational input', () => {
     expect(looksLikeTitleList(['Dune', 'Emma'])).toBe(true);
     expect(looksLikeTitleList(['we should read Dune or Emma'])).toBe(false);

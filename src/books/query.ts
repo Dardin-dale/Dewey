@@ -2,18 +2,186 @@ import { BookQuery } from './types';
 
 /**
  * Normalize a user-typed book reference into a title and optional author.
- * Handles "1. Title", quotes, and "Title by Author".
+ * This is the one reading to show or link with when no lookup has settled
+ * the matter: it splits off an author only where the text marks one clearly.
+ * See bookQueryCandidates for every reading the lookup tries.
  */
 export function parseBookQuery(raw: string): BookQuery {
-  let text = raw.trim();
-  text = text.replace(/^\s*(?:\d+[.)]|[-*•])\s*/, ''); // list markers
-  text = text.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim(); // wrapping quotes
+  const readings = bookQueryCandidates(raw);
+  const whole = readings.find((q) => !q.author && q.title === wholeTitle(raw));
+  return isAmbiguous(raw) && whole ? whole : readings[0];
+}
 
-  const byMatch = text.match(/^(.+?)\s+by\s+([A-Z][^,()]+)$/);
-  if (byMatch) {
-    return { title: byMatch[1].trim(), author: byMatch[2].trim() };
+/** Lowercase "x by y", "x: y", and "x, y" are as likely to be all title as title and author. */
+function isAmbiguous(raw: string): boolean {
+  const text = wholeTitle(raw);
+  if (SEPARATOR.test(text)) return false;
+  const by = text.match(BY);
+  if (by) return !isMarkedBy(text, by);
+  return !/[(\[][^()\[\]]+[)\]]$/.test(text) && !QUOTED_THEN_NAME.test(raw.trim());
+}
+
+/**
+ * Every plausible reading of a user-typed book reference, most likely first.
+ * People write the author a dozen ways, and some are ambiguous on their face
+ * ("A - B" could be title-author, author-title, or a title with a dash in
+ * it), so the lookup tries each reading in turn until the catalog has a hit.
+ *
+ * Understood: "Title by Author", "Title, by Author", "Title (Author)",
+ * "Title [Author]", "Title - Author" with any dash (-, --, en, em) or | / ~,
+ * "Author - Title", "Title: Author", "Title, Author", and a quoted title
+ * followed by the author. List markers, emoji bullets, quotes, and markdown
+ * emphasis are stripped first.
+ */
+export function bookQueryCandidates(raw: string): BookQuery[] {
+  const text = wholeTitle(raw);
+  const whole: BookQuery = { title: text };
+  const out: BookQuery[] = [];
+  const add = (title: string, author?: string) => {
+    const q = makeQuery(title, author);
+    if (q && !out.some((o) => o.title === q.title && o.author === q.author)) out.push(q);
+  };
+
+  // "Title by Author", "Title, by Author", "Title (by Author)", "Title written by Author"
+  const by = text.match(BY);
+  if (by) {
+    const title = by[1].replace(/\s+written$/i, '');
+    if (isMarkedBy(text, by)) {
+      add(title, by[2]);
+      add(whole.title);
+      add(title);
+    } else if (looksLikeName(by[2])) {
+      // "death by chocolate" is a title; "dune by frank herbert" is not. The catalog decides.
+      add(title, by[2]);
+      add(whole.title);
+    }
+    if (out.length) return out;
   }
-  return { title: text };
+
+  // "Title - Author" / "Author - Title", with any dash or bar
+  const parts = text.split(SEPARATOR).map((p) => p.trim());
+  if (parts.length > 1 && parts.every((p) => p.length > 0)) {
+    const last = parts.length - 1;
+    add(parts.slice(0, last).join(' - '), parts[last]);
+    add(parts.slice(1).join(' - '), parts[0]);
+    add(whole.title);
+    add(parts.slice(0, last).join(' - '));
+    return out;
+  }
+
+  // "Title (Author)" / "Title [Author]", but not "Title (Book 2)" or "Title (1965)"
+  const paren = text.match(/^(.+?)\s*[(\[]([^()\[\]]+)[)\]]$/);
+  if (paren && looksLikeName(paren[2]) && !EDITION_NOTE.test(paren[2].trim())) {
+    add(paren[1], paren[2]);
+    add(whole.title);
+    add(paren[1]);
+    return out;
+  }
+
+  // "Title" Author
+  const quoted = raw.trim().match(QUOTED_THEN_NAME);
+  if (quoted && looksLikeName(quoted[2])) {
+    add(quoted[1], quoted[2]);
+    add(quoted[1]);
+    return out;
+  }
+
+  // "Title, Author": only reaches here when each line is one book
+  const comma = text.match(/^(.+),\s*([^,]+)$/);
+  if (comma && looksLikeName(comma[2])) {
+    add(comma[1], comma[2]);
+    add(whole.title);
+    return out;
+  }
+
+  // "Title: Author" / "Author: Title". Usually a colon is a subtitle; the catalog decides.
+  const colon = text.match(/^(.+?):\s+(.+)$/);
+  if (colon) {
+    if (looksLikeName(colon[2])) add(colon[1], colon[2]);
+    add(whole.title);
+    if (looksLikeName(colon[1])) add(colon[2], colon[1]);
+    return out;
+  }
+
+  return [whole];
+}
+
+/** The typed text as one title: list marker, quotes, and markdown emphasis removed. */
+function wholeTitle(raw: string): string {
+  return stripWrapping(
+    stripListMarker(raw)
+      .replace(/[*`"“”«»]+|~~|__+/g, '')
+      .replace(/(^|\s)_(?=\S)|(?<=\S)_(?=\s|$)/g, '$1')
+  );
+}
+
+/** "Title by Author", "Title, by Author", "Title (by Author)", "Title written by Author" */
+const BY = /^(.+)(?:\s+|\s*[,(\[–—-]\s*)(?:written\s+)?by[:\s]\s*(.+)$/i;
+
+const QUOTED_THEN_NAME = /^[^\p{L}\p{N}]*["“«]([^"“”«»]+)["”»][\s,:]*(.+)$/u;
+
+/** A "by" that is clearly an author credit: set off by punctuation, or followed by a capitalized name. */
+function isMarkedBy(text: string, by: RegExpMatchArray): boolean {
+  const setOff = /^\s*[,(\[–—-]/.test(text.slice(by[1].length));
+  return setOff || /^\p{Lu}/u.test(stripWrapping(by[2]));
+}
+
+/**
+ * What separates a title from an author: a spaced hyphen or en dash (so
+ * "Catch-22" and "1914–1918" survive), a hyphen with a space on one side, a
+ * double hyphen or em dash with or without spaces, a bar, or a spaced slash,
+ * tilde, or bullet.
+ */
+const SEPARATOR = /\s+[-–]+\s+|\s*(?:--+|[—―]+)\s*|\s+[-–](?=[^\s\d-])|(?<=[^\s-])[-–]\s+|\s*\|+\s*|\s+[/~•·]+\s+|\t+/u;
+
+const EDITION_NOTE = /^(?:book|vol|volume|part|series|a novel|novel|novella|paperback|hardcover|hardback|audiobook|audio|kindle|ebook|e-book|reread|re-read|fiction|nonfiction|non-fiction|memoir|ya|classic|standalone|trilogy|duology|unabridged|abridged|illustrated|translated|new|used)\b/i;
+
+const NOT_NAME_WORDS = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'to', 'for', 'with', 'from', 'at', 'is', 'my', 'or']);
+
+/** One to five words of letters, no digits, no articles or prepositions. */
+function looksLikeName(text: string): boolean {
+  const words = firstAuthor(stripWrapping(text)).split(/\s+/).filter(Boolean);
+  if (words.length < 1 || words.length > 5) return false;
+  return words.every((w) => /^[\p{L}][\p{L}.'’-]*$/u.test(w) && !NOT_NAME_WORDS.has(w.toLowerCase()));
+}
+
+/** "1. ", "2) ", "- ", "• ", "[ ] ", keycap and other emoji bullets. */
+function stripListMarker(text: string): string {
+  return text
+    .trim()
+    .replace(
+      /^(?:(?:\d+[.)](?=\s)|#\d+[.:)]?(?=\s)|\d️?⃣|\[[ xX✓✔]?\]|[-*•·▪◦‣–—>]+(?=\s)|[\u{1F1E6}-\u{1F1FF}]|\p{Extended_Pictographic}[️‍\u{1F3FB}-\u{1F3FF}]*)\s*)+/u,
+      ''
+    );
+}
+
+/** Trim quotes, markdown emphasis, and stray punctuation from around a title or name. */
+function stripWrapping(text: string): string {
+  let t = text.trim();
+  for (let i = 0; i < 3; i++) {
+    const before = t;
+    t = t.replace(/^(?:\*+|_+|`+|~~)|(?:\*+|_+|`+|~~)$/g, '').trim();
+    t = t.replace(/^["'“”‘’«»]+|["'“”‘’«»]+$/g, '').trim();
+    t = t.replace(/^[,;:]+|[,;:]+$/g, '').trim();
+    if (t === before) break;
+  }
+  return t;
+}
+
+/** "Terry Pratchett & Neil Gaiman (1990)" -> "Terry Pratchett": what a catalog author search wants. */
+function firstAuthor(author: string): string {
+  const name = author
+    .replace(/\s*[(\[][^()\[\]]*[)\]]?\s*$/, '')
+    .replace(/[)\]]+$/, '')
+    .split(/\s*(?:[,;&+/]|\band\b|\bwith\b)\s*/i)[0];
+  return stripWrapping(name);
+}
+
+function makeQuery(title: string, author?: string): BookQuery | null {
+  const t = stripWrapping(title.replace(/[\s,(\[|/~–—-]+$/, ''));
+  if (!t) return null;
+  const a = author ? firstAuthor(stripWrapping(author)) : '';
+  return a ? { title: t, author: a } : { title: t };
 }
 
 /** Lowercase, strip punctuation, collapse whitespace, for fuzzy title equality. */

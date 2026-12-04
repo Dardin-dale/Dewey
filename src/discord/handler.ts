@@ -189,7 +189,8 @@ export function getMessageCommandContent(interaction: APIMessageApplicationComma
     const titles = poll.answers
       .map((answer: any) => answer.poll_media?.text)
       .filter((text: string | undefined) => text && text.length > 0);
-    if (titles.length > 0) return titles.join(', ');
+    if (titles.length > 1) return titles.join('\n'); // one per line, so an answer keeps its own commas
+    if (titles.length === 1) return titles[0];
   }
   return targetMessage.content || null;
 }

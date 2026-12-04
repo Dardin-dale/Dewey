@@ -8,6 +8,8 @@ import {
   bookContext,
   lookupBook,
   relaxedQuery,
+  bookQueryCandidates,
+  plausibleFor,
   BookInfo,
 } from '../src/books';
 import { suggestSpelling } from '../src/books/wikipedia';
@@ -25,6 +27,89 @@ describe('parseBookQuery', () => {
   });
   test('leaves lowercase "by" phrases inside titles alone', () => {
     expect(parseBookQuery('Death by chocolate')).toEqual({ title: 'Death by chocolate' });
+  });
+
+  const dune = { title: 'Dune', author: 'Frank Herbert' };
+  test.each([
+    'Dune - Frank Herbert',
+    'Dune -- Frank Herbert',
+    'Dune – Frank Herbert',
+    'Dune — Frank Herbert',
+    'Dune—Frank Herbert',
+    'Dune- Frank Herbert',
+    'Dune -Frank Herbert',
+    'Dune | Frank Herbert',
+    'Dune / Frank Herbert',
+    'Dune ~ Frank Herbert',
+    'Dune (Frank Herbert)',
+    'Dune [Frank Herbert]',
+    'Dune, by Frank Herbert',
+    'Dune (by Frank Herbert)',
+    'Dune - by Frank Herbert',
+    'Dune written by Frank Herbert',
+    'Dune BY Frank Herbert',
+    '"Dune" Frank Herbert',
+    '“Dune” by Frank Herbert',
+    '**Dune** - *Frank Herbert*',
+    '_Dune_ by Frank Herbert',
+    '1. Dune - Frank Herbert',
+    '2) Dune - Frank Herbert',
+    '1️⃣ Dune - Frank Herbert',
+    '📚 Dune - Frank Herbert',
+    '• Dune - Frank Herbert',
+    'Dune - Frank Herbert (1965)',
+  ])('reads %s as title and author', (typed) => {
+    expect(parseBookQuery(typed)).toEqual(dune);
+  });
+
+  test('keeps hyphens, slashes, and numbers that belong to the title', () => {
+    expect(bookQueryCandidates('Catch-22')).toEqual([{ title: 'Catch-22' }]);
+    expect(bookQueryCandidates('11/22/63')).toEqual([{ title: '11/22/63' }]);
+    expect(bookQueryCandidates('1984')).toEqual([{ title: '1984' }]);
+    expect(bookQueryCandidates('Dune (Book 1)')).toEqual([{ title: 'Dune (Book 1)' }]);
+    expect(parseBookQuery('Catch-22 - Joseph Heller')).toEqual({ title: 'Catch-22', author: 'Joseph Heller' });
+    expect(parseBookQuery('11/22/63 - Stephen King')).toEqual({ title: '11/22/63', author: 'Stephen King' });
+  });
+
+  test('searches by the first of several authors', () => {
+    expect(parseBookQuery('Good Omens by Terry Pratchett & Neil Gaiman')).toEqual({ title: 'Good Omens', author: 'Terry Pratchett' });
+  });
+
+  test('offers both orders of a dash, then the whole text, then the bare title', () => {
+    expect(bookQueryCandidates('Frank Herbert - Dune')).toEqual([
+      { title: 'Frank Herbert', author: 'Dune' },
+      { title: 'Dune', author: 'Frank Herbert' },
+      { title: 'Frank Herbert - Dune' },
+      { title: 'Frank Herbert' },
+    ]);
+  });
+
+  test('ambiguous forms try the author reading but display as typed', () => {
+    expect(bookQueryCandidates('dune by frank herbert')).toEqual([
+      { title: 'dune', author: 'frank herbert' },
+      { title: 'dune by frank herbert' },
+    ]);
+    expect(parseBookQuery('dune by frank herbert')).toEqual({ title: 'dune by frank herbert' });
+    expect(bookQueryCandidates('Circe: Madeline Miller')[0]).toEqual({ title: 'Circe', author: 'Madeline Miller' });
+    expect(parseBookQuery('Circe: Madeline Miller')).toEqual({ title: 'Circe: Madeline Miller' });
+    expect(bookQueryCandidates('Babel, R.F. Kuang')[0]).toEqual({ title: 'Babel', author: 'R.F. Kuang' });
+    expect(bookQueryCandidates('Sapiens: A Brief History of Humankind')[0]).toEqual({ title: 'Sapiens: A Brief History of Humankind' });
+    expect(bookQueryCandidates('The Lion, the Witch and the Wardrobe')).toEqual([{ title: 'The Lion, the Witch and the Wardrobe' }]);
+  });
+});
+
+describe('plausibleFor', () => {
+  const hit = (title: string, ...authors: string[]) => ({ title, authors, url: '', source: 'Open Library' as const });
+  test('needs a matching title and a shared author name', () => {
+    expect(plausibleFor({ title: 'Babel', author: 'R.F. Kuang' }, hit('Babel', 'R. F. Kuang'))).toBe(true);
+    expect(plausibleFor({ title: 'Martian', author: 'Weir' }, hit('The Martian: A Novel', 'Andy Weir'))).toBe(true);
+    expect(plausibleFor({ title: 'Tinker Tailor', author: 'le Carre' }, hit('Tinker Tailor Soldier Spy', 'John le Carré'))).toBe(true);
+    expect(plausibleFor({ title: 'Stand', author: 'Me' }, hit('Nothing Stands Between a Girl and Her Vegas', 'Raised Me'))).toBe(false);
+    expect(plausibleFor({ title: 'Dune', author: 'Jane Austen' }, hit('Dune', 'Frank Herbert'))).toBe(false);
+  });
+  test('a reading without an author needs a near-exact title', () => {
+    expect(plausibleFor({ title: 'Dune' }, hit('Dune', 'Frank Herbert'))).toBe(true);
+    expect(plausibleFor({ title: 'Dune' }, hit('Dune Messiah', 'Frank Herbert'))).toBe(false);
   });
 });
 
@@ -223,6 +308,33 @@ describe('lookupBook fallback chain', () => {
   });
   afterAll(() => {
     process.env = originalEnv;
+  });
+
+  test('"Author - Title" is found by trying the other order', async () => {
+    const calls = mockFetch({ search: (t) => (t === 'The Martian' ? [martian] : []) });
+    const result = await lookupBook('Andy Weir -- The Martian');
+    expect(result.info?.title).toBe('The Martian');
+    expect(result.correctedFrom).toBeUndefined();
+    expect(calls.filter((u) => u.includes('search.json'))).toHaveLength(2);
+  });
+
+  test('a loose catalog hit for a wrong split is passed over', async () => {
+    const junk = { key: '/works/OL7W', title: 'Nothing Stands Between Us', author_name: ['Raised Me'] };
+    const standByMe = { key: '/works/OL6W', title: 'Stand by Me', author_name: ['Wendell Berry'] };
+    mockFetch({ search: (t) => (t === 'Stand' ? [junk] : t === 'Stand by Me' ? [standByMe] : []) });
+    const result = await lookupBook('Stand by Me');
+    expect(result.info?.authors).toEqual(['Wendell Berry']);
+  });
+
+  test('a misspelled author still finds the title', async () => {
+    mockFetch({ search: (t) => (t === 'The Martian' ? [martian] : []) });
+    global.fetch = jest.fn(((orig) => async (url: any) => {
+      const author = String(url).includes('search.json') ? new URL(String(url)).searchParams.get('author') : null;
+      if (author) return { ok: true, json: async () => ({ docs: [] }) } as any;
+      return orig(url);
+    })(global.fetch as any)) as any;
+    const result = await lookupBook('The Martian - Andy Wier');
+    expect(result.info?.title).toBe('The Martian');
   });
 
   test('an exact hit needs no correction', async () => {

@@ -22,7 +22,7 @@ export interface BookInfo {
   source: 'Open Library' | 'Google Books';
 }
 
-/** A user-typed title, optionally with "by Author" split off. */
+/** A user-typed title, optionally with the author split off. */
 export interface BookQuery {
   title: string;
   author?: string;

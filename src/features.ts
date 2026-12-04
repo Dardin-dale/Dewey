@@ -162,7 +162,7 @@ export async function recommendationsFor(basedOn: string): Promise<BotMessage> {
 
 /**
  * Parse book titles from user input.
- * Comma or newline separated input is split directly. Freeform text falls
+ * Newline, semicolon, or comma separated input is split directly. Freeform text falls
  * back to LLM extraction on Dewey; Marian uses the simple split as-is.
  */
 export async function parseTitles(input: string): Promise<string[]> {
@@ -182,10 +182,25 @@ export async function parseTitles(input: string): Promise<string[]> {
   return extracted.length > 0 ? extracted : simple;
 }
 
+/**
+ * Split a list of books into one entry each. With several lines, each line is
+ * a book and its commas are its own ("Dune, Frank Herbert"). On one line,
+ * semicolons separate books if there are any, otherwise commas do, except
+ * that ", by Author" stays with its title.
+ */
 export function simpleParseTitles(input: string): string[] {
-  const separator = input.includes(',') ? ',' : input.includes('\n') ? '\n' : null;
-  const parts = separator ? input.split(separator) : [input];
-  return parts.map((t) => t.trim()).filter((t) => t.length > 0);
+  const clean = (parts: string[]) => parts.map((t) => t.trim()).filter((t) => t.length > 0);
+  const lines = clean(input.split(/\r?\n/));
+  if (lines.length > 1) return lines;
+
+  const line = lines[0] || '';
+  if (line.includes(';')) return clean(line.split(';'));
+  const titles: string[] = [];
+  for (const part of clean(line.split(','))) {
+    if (titles.length && /^(?:written\s+)?by\s/i.test(part)) titles[titles.length - 1] += `, ${part}`;
+    else titles.push(part);
+  }
+  return titles;
 }
 
 export function looksLikeTitleList(titles: string[]): boolean {

@@ -116,6 +116,6 @@ export function notFoundMessage(
   } else {
     lines.push('');
   }
-  lines.push(`Try adding the author ("Title by Author"), or [search Open Library](${searchUrl}) directly.`);
+  lines.push(`Try adding the author ("Title by Author" or "Title - Author"), or [search Open Library](${searchUrl}) directly.`);
   return { content: lines.join('\n') };
 }

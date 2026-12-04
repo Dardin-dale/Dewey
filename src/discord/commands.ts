@@ -36,7 +36,7 @@ export function allCommands(profile: BotProfile): Record<string, CommandDefiniti
     new SlashCommandBuilder()
       .setName('synopsis')
       .setDescription(synopsisDescription)
-      .addStringOption((o) => o.setName('title').setDescription('The book title (optionally "Title by Author")').setRequired(true)),
+      .addStringOption((o) => o.setName('title').setDescription('The book title (optionally "Title by Author" or "Title - Author")').setRequired(true)),
     new SlashCommandBuilder()
       .setName('synopsis-batch')
       .setDescription('Get synopses for multiple books')

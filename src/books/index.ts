@@ -4,7 +4,7 @@
  * is configured.
  */
 import { BookInfo, BookLookup, BookQuery } from './types';
-import { compactTitle, parseBookQuery, titleSimilarity } from './query';
+import { bookQueryCandidates, compactTitle, parseBookQuery, titleSimilarity } from './query';
 import { enrichFromWork, searchOpenLibrary, searchOpenLibraryCandidates } from './open-library';
 import { searchGoogleBooks } from './google-books';
 import { suggestSpelling } from './wikipedia';
@@ -22,7 +22,8 @@ const MAX_SUGGESTIONS = 3;
 /**
  * Look a title up, trying progressively looser searches on a miss:
  *
- *   1. Open Library, the title as typed.
+ *   1. Open Library, each way of reading what was typed ("A - B" may be
+ *      title-author, author-title, or one long title), most likely first.
  *   2. Open Library, the title after Wikipedia's spelling suggestion
  *      ("blood over brighthaven" -> "blood over bright haven").
  *   3. Open Library, the title minus its longest word, ranked by similarity
@@ -33,10 +34,13 @@ const MAX_SUGGESTIONS = 3;
  * `info`; anything close but not convincing comes back as `suggestions`.
  */
 export async function lookupBook(raw: string): Promise<BookLookup> {
+  const readings = bookQueryCandidates(raw);
   const query = parseBookQuery(raw);
 
-  const exact = await tryOpenLibrary(query);
-  if (exact) return finish(query, exact);
+  for (const reading of readings) {
+    const exact = await tryOpenLibrary(reading);
+    if (exact && (readings.length === 1 || plausibleFor(reading, exact))) return finish(reading, exact);
+  }
 
   const corrected = await trySpellingCorrection(query);
   if (corrected) return finish(corrected.query, corrected.info, query.title);
@@ -57,6 +61,36 @@ export async function lookupBook(raw: string): Promise<BookLookup> {
     }
   }
   return { info: null, suggestions: suggestions.slice(0, MAX_SUGGESTIONS) };
+}
+
+/**
+ * Whether a hit backs up one of several readings of the typed text. The
+ * catalog search is loose (a wrong split like "Stand" by "Me" still finds
+ * something), so the hit has to look like the reading: a title that matches
+ * or extends it, and for a reading with an author, a shared name.
+ */
+export function plausibleFor(reading: BookQuery, info: BookInfo): boolean {
+  if (titleSimilarity(reading.title, info.title) < CONFIDENT_MATCH) {
+    const typed = compactTitle(reading.title.replace(LEADING_ARTICLE, ''));
+    const found = compactTitle(info.title.replace(LEADING_ARTICLE, ''));
+    if (!reading.author || !typed || !found.startsWith(typed)) return false;
+  }
+  if (!reading.author) return true;
+  const wanted = nameWords(reading.author);
+  const have = new Set(info.authors.flatMap(nameWords));
+  return wanted.some((w) => have.has(w));
+}
+
+const LEADING_ARTICLE = /^\s*(?:the|an?)\s+/i;
+
+/** Lowercased, accent-free words of a name, initials dropped. */
+function nameWords(name: string): string[] {
+  return name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^\p{L}]+/u)
+    .filter((w) => w.length > 1);
 }
 
 async function tryOpenLibrary(query: BookQuery): Promise<BookInfo | null> {
