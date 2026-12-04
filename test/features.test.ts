@@ -73,6 +73,7 @@ describe('features on Marian (AI-free)', () => {
     lookupBook.mockResolvedValue({ info: null, suggestions: [] });
     const message = await synopsisFor('Nonexistent Book');
     expect(message.content).toContain("couldn't find **Nonexistent Book**");
+    expect(message.private).toBe(true);
     expect(message.content).toContain('https://openlibrary.org/search?title=Nonexistent%20Book');
   });
 

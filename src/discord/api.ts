@@ -101,6 +101,27 @@ export async function sendFollowUp(
   }
 }
 
+/**
+ * Answer a publicly deferred interaction. A private message cannot simply be
+ * flagged: the first follow-up takes the place of the public "thinking..."
+ * reply and inherits its visibility. So that reply is deleted first, and the
+ * follow-up is then a new message that only the invoker sees.
+ */
+export async function sendReply(interaction: AnyCommandInteraction, message: BotMessage): Promise<void> {
+  if (message.private) await deleteOriginalResponse(interaction);
+  await sendFollowUp(interaction, message, !!message.private);
+}
+
+async function deleteOriginalResponse(interaction: AnyCommandInteraction): Promise<void> {
+  const url = `${API}/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`;
+  try {
+    const response = await fetch(url, { method: 'DELETE' });
+    if (!response.ok) console.error('Discord API error deleting original response:', response.status, await response.text());
+  } catch (error) {
+    console.error('Error deleting original response:', error);
+  }
+}
+
 /** Post a message into a channel or thread with the bot token. */
 export async function sendToChannel(channelId: string, message: BotMessage | string): Promise<void> {
   const headers = botHeaders();
@@ -116,21 +137,38 @@ export interface BatchResult {
   error?: boolean;
 }
 
-/** Post batch results, one book per message, in order. */
-export async function sendBatchToThread(threadId: string, results: BatchResult[]): Promise<void> {
+/**
+ * Post batch results into a thread, one book per message, in order. Private
+ * results cannot go in a thread; they are returned for sendPrivateResults.
+ */
+export async function sendBatchToThread(threadId: string, results: BatchResult[]): Promise<BatchResult[]> {
+  const shown = results.filter((r) => !r.message.private);
+  for (let i = 0; i < shown.length; i++) {
+    await sendToChannel(threadId, shown[i].message);
+    if (i < shown.length - 1) await sleep(500);
+  }
+  return results.filter((r) => r.message.private);
+}
+
+/**
+ * Send private results to the invoker alone. Only private once the
+ * interaction has had its first follow-up, which takes the deferral's
+ * visibility whatever its own flags say.
+ */
+export async function sendPrivateResults(interaction: AnyCommandInteraction, results: BatchResult[]): Promise<void> {
   for (let i = 0; i < results.length; i++) {
-    await sendToChannel(threadId, results[i].message);
+    await sendFollowUp(interaction, results[i].message, true);
     if (i < results.length - 1) await sleep(500);
   }
 }
 
-/** Post batch results as interaction follow-ups, in order. */
+/** Post batch results as interaction follow-ups, in order; private ones to the invoker alone. */
 export async function sendBatchResults(
   interaction: AnyCommandInteraction,
   results: BatchResult[]
 ): Promise<void> {
   for (let i = 0; i < results.length; i++) {
-    await sendFollowUp(interaction, results[i].message);
+    await sendFollowUp(interaction, results[i].message, !!results[i].message.private);
     if (i < results.length - 1) await sleep(500);
   }
 }

@@ -9,6 +9,8 @@ import { BotProfile } from '../bots';
 export interface BotMessage {
   content?: string;
   embeds?: APIEmbed[];
+  /** Show only to the person who ran the command (a miss or "did you mean" is noise to everyone else). */
+  private?: boolean;
 }
 
 export const EMBED_DESCRIPTION_MAX = 4096;
@@ -117,5 +119,5 @@ export function notFoundMessage(
     lines.push('');
   }
   lines.push(`Try adding the author ("Title by Author" or "Title - Author"), or [search Open Library](${searchUrl}) directly.`);
-  return { content: lines.join('\n') };
+  return { content: lines.join('\n'), private: true };
 }

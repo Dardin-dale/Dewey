@@ -22,6 +22,9 @@ import {
   sendToThread,
   sendBatchToThread,
   sendBatchResults,
+  BatchResult,
+  sendPrivateResults,
+  sendReply,
   createStandaloneThread,
   createThreadFromMessage,
   createPoll,
@@ -147,7 +150,7 @@ async function processDeferred(interaction: CommandInteraction): Promise<void> {
         message = { content: `Unknown command: ${name}` };
     }
 
-    await sendFollowUp(slash, message);
+    await sendReply(slash, message);
   } catch (error) {
     console.error('Error processing deferred interaction:', error);
     await sendFollowUp(interaction, `❌ Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
@@ -184,8 +187,9 @@ async function processMessageCommand(interaction: APIMessageApplicationCommandIn
   }
 
   await sendToThread(threadId, listNotice(titles));
-  await sendBatchToThread(threadId, await batchSynopses(titles));
-  await sendFollowUp(interaction, `✅ Synopses posted for ${titles.length} book(s) in thread.`, true);
+  const notFound = await sendBatchToThread(threadId, await batchSynopses(titles));
+  await sendFollowUp(interaction, postedNotice(titles, notFound), true);
+  await sendPrivateResults(interaction, notFound);
 }
 
 async function processSynopsisBatch(interaction: APIChatInputApplicationCommandInteraction): Promise<void> {
@@ -201,8 +205,9 @@ async function processSynopsisBatch(interaction: APIChatInputApplicationCommandI
     const threadId = await createStandaloneThread(channelId!, `${profile.emoji} Book Synopses (${titles.length} books)`);
     if (threadId) {
       await sendToThread(threadId, listNotice(titles));
-      await sendBatchToThread(threadId, await batchSynopses(titles));
-      await sendFollowUp(interaction, `✅ Synopses posted for ${titles.length} book(s) in thread.`, true);
+      const notFound = await sendBatchToThread(threadId, await batchSynopses(titles));
+      await sendFollowUp(interaction, postedNotice(titles, notFound), true);
+      await sendPrivateResults(interaction, notFound);
       return;
     }
     console.log('Thread creation failed, falling back to channel');
@@ -222,6 +227,13 @@ async function checkBatchSize(interaction: CommandInteraction, titles: string[])
     return false;
   }
   return true;
+}
+
+function postedNotice(titles: string[], notFound: BatchResult[]): string {
+  const posted = titles.length - notFound.length;
+  return notFound.length
+    ? `✅ Synopses posted for ${posted} of ${titles.length} book(s) in thread. The rest I couldn't find; see below.`
+    : `✅ Synopses posted for ${titles.length} book(s) in thread.`;
 }
 
 function listNotice(titles: string[]): string {
@@ -275,5 +287,5 @@ async function processPollCommand(interaction: APIChatInputApplicationCommandInt
 
   await sendFollowUp(interaction, `✅ Poll created with ${titles.length} books! Posting synopses in thread...`, true);
   await sendToThread(threadId, listNotice(titles));
-  await sendBatchToThread(threadId, await batchSynopses(titles));
+  await sendPrivateResults(interaction, await sendBatchToThread(threadId, await batchSynopses(titles)));
 }
