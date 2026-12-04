@@ -390,6 +390,24 @@ describe('lookupBook fallback chain', () => {
     expect(result.correctedFrom).toBe('Hail Mary');
   });
 
+  test('a Google match is swapped for its Open Library record', async () => {
+    process.env.GOOGLE_BOOKS_API_KEY = 'key';
+    const creatures = { key: '/works/OL2W', title: 'Remarkably Bright Creatures', author_name: ['Shelby Van Pelt'] };
+    global.fetch = jest.fn(async (url: any) => {
+      const u = String(url);
+      let body: any = { docs: [] };
+      if (u.includes('googleapis.com')) body = { items: [{ volumeInfo: { title: 'Remarkably Bright Creatures', authors: ['Shelby Van Pelt'] } }] };
+      else if (u.includes('/works/')) body = { description: 'A description.' };
+      else if (u.includes('wikipedia.org')) body = { query: { searchinfo: {} } };
+      else if (new URL(u).searchParams.get('title') === 'Remarkably Bright Creatures') body = { docs: [creatures] };
+      return { ok: true, json: async () => body } as any;
+    }) as any;
+    const result = await lookupBook('Remarkbly Bright Creatures');
+    expect(result.info?.source).toBe('Open Library');
+    expect(result.info?.url).toBe('https://openlibrary.org/works/OL2W');
+    expect(result.correctedFrom).toBe('Remarkbly Bright Creatures');
+  });
+
   test('an exact hit needs no correction', async () => {
     const calls = mockFetch({ search: (t) => (t === 'The Martian' ? [martian] : []) });
     const result = await lookupBook('The Martian');

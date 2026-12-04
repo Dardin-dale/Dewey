@@ -36,7 +36,8 @@ const MAX_SUGGESTIONS = 3;
  *   3. Open Library, the title minus its longest word, ranked by similarity
  *      to what was typed. Catches joined/split words and one bad word.
  *   4. Google Books, when a key is configured: exact title phrase, then a
- *      loose search of the words.
+ *      loose search of the words. A match there is swapped for its Open
+ *      Library record when the catalog has one under Google's spelling.
  *
  * A match from steps 2 to 4 must look like the typed title to be returned as
  * `info`; anything close but not convincing comes back as `suggestions`.
@@ -52,9 +53,18 @@ export async function lookupBook(raw: string): Promise<BookLookup> {
   const bare = readings.filter(isBare);
   const first = readings.filter((r) => !isBare(r));
 
+  // The catalog search is loose, so a hit must resemble what was typed. For
+  // a plain title, one that doesn't is kept as the answer of last resort:
+  // the later steps often find the real book ("tomorow and tomorow and
+  // tomorow" first hits "Yesterday, Today and Tomorow").
+  let unconvincing: BookInfo | null = null;
   for (const reading of first) {
     const exact = await tryOpenLibrary(reading);
-    if (exact && (readings.length === 1 || plausibleFor(reading, exact))) return finish(reading, exact);
+    if (!exact) continue;
+    if (readings.length === 1 ? resembles(reading.title, exact.title) : plausibleFor(reading, exact)) {
+      return finish(reading, exact);
+    }
+    if (readings.length === 1) unconvincing = exact;
   }
 
   for (const reading of first) {
@@ -92,13 +102,23 @@ export async function lookupBook(raw: string): Promise<BookLookup> {
     const vouched = !!query.author && plausibleAuthor(query.author, google) && similarity >= AUTHOR_VOUCHED_MATCH;
     if (similarity >= CONFIDENT_MATCH || vouched) {
       const correctedFrom = compactTitle(query.title) === compactTitle(google.title) ? undefined : query.title;
-      return { info: google, correctedFrom, suggestions: [] };
+      const catalog = await openLibraryRecordFor(google);
+      return catalog ? finish(query, catalog, correctedFrom) : { info: google, correctedFrom, suggestions: [] };
     }
     if (similarity >= SUGGESTION_MIN && !suggestions.some((s) => sameBook(s, google))) {
       suggestions.push(google);
     }
   }
+  if (unconvincing && suggestions.length === 0) return finish(query, unconvincing);
   return { info: null, suggestions: suggestions.slice(0, MAX_SUGGESTIONS) };
+}
+
+/** A near-exact title, or one that contains the other ("Sapiens" and its subtitled form). */
+function resembles(typed: string, found: string): boolean {
+  if (titleSimilarity(typed, found) >= CONFIDENT_MATCH) return true;
+  const a = compactTitle(typed);
+  const b = compactTitle(found);
+  return a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a));
 }
 
 /**
@@ -236,6 +256,21 @@ async function relaxedCandidates(query: BookQuery): Promise<ScoredCandidate[]> {
     if (similarity >= SUGGESTION_MIN) scored.push({ info, similarity });
   }
   return scored.sort((a, b) => b.similarity - a.similarity || (b.info.ratingsCount || 0) - (a.info.ratingsCount || 0));
+}
+
+/**
+ * The Open Library record for a book Google found, looked up by the title
+ * and author as Google spells them. Google is the better search; Open
+ * Library is the record both bots show and link to. (Google's ISBN is not
+ * used for this: it names one edition, which Open Library often lacks.)
+ */
+async function openLibraryRecordFor(google: BookInfo): Promise<BookInfo | null> {
+  const asCataloged: BookQuery = {
+    title: google.title.replace(/\s*\(.*?\)\s*/g, ' ').trim(),
+    author: google.authors[0],
+  };
+  const info = await tryOpenLibrary(asCataloged);
+  return info && plausibleFor(asCataloged, info) ? info : null;
 }
 
 async function tryGoogleBooks(query: BookQuery): Promise<BookInfo | null> {
