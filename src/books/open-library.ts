@@ -12,6 +12,7 @@ const ATTEMPTS = 2;
 const SEARCH_FIELDS = [
   'key',
   'title',
+  'subtitle',
   'author_name',
   'first_publish_year',
   'cover_i',
@@ -26,6 +27,7 @@ const SEARCH_FIELDS = [
 interface SearchDoc {
   key: string;
   title: string;
+  subtitle?: string;
   author_name?: string[];
   first_publish_year?: number;
   cover_i?: number;
@@ -77,24 +79,43 @@ export function coverUrl(coverId: number, size: 'S' | 'M' | 'L' = 'M'): string {
 }
 
 /**
- * Pick the best of several search hits: an exact title match (ignoring case,
- * punctuation, and word boundaries) beats anything else, then a title that
- * starts with the query, then the most-rated, then the most-published.
+ * Pick the best of several search hits. Titles are compared ignoring case,
+ * punctuation, and word boundaries, and ranked in tiers:
+ *
+ *   3  the title and subtitle both match what was typed
+ *   2  the title matches (alone, or with its subtitle, as the catalog files
+ *      "Sapiens" / "A Brief History of Humankind" separately)
+ *   1  the title starts with what was typed
+ *   0  anything else
+ *
+ * A record that is probably not the book itself drops out of its tier: a
+ * study guide or summary when none was asked for, a record with no author,
+ * or a title with stray leading punctuation. Within a tier the most-rated,
+ * then most-published, wins.
  */
 export function pickBestDoc(docs: SearchDoc[], query: BookQuery): SearchDoc | undefined {
   if (docs.length === 0) return undefined;
   const wanted = compactTitle(query.title);
-  const score = (d: SearchDoc): number => {
-    let s = 0;
+  const wantedFull = query.subtitle ? compactTitle(`${query.title} ${query.subtitle}`) : null;
+  const wantsDerivative = DERIVATIVE.test(query.title);
+
+  const tier = (d: SearchDoc): number => {
     const have = compactTitle(d.title);
-    if (have === wanted) s += 1_000_000;
-    else if (have.startsWith(wanted)) s += 100_000;
-    s += (d.ratings_count || 0) * 10;
-    s += d.edition_count || 0;
-    return s;
+    const haveFull = compactTitle(`${d.title} ${d.subtitle || ''}`);
+    let t = 0;
+    if (wantedFull && haveFull === wantedFull) t = 3;
+    else if (have === wanted || haveFull === wanted) t = 2;
+    else if (have.startsWith(wanted)) t = 1;
+    if (!wantsDerivative && DERIVATIVE.test(`${d.title} ${(d.author_name || []).join(' ')}`)) return -1;
+    if (!d.author_name?.length || /^[^\p{L}\p{N}"'“‘¿¡(\[]/u.test(d.title.trim())) t -= 1;
+    return t;
   };
-  return [...docs].sort((a, b) => score(b) - score(a))[0];
+  const popularity = (d: SearchDoc): number => (d.ratings_count || 0) * 10 + (d.edition_count || 0);
+  return [...docs].sort((a, b) => tier(b) - tier(a) || popularity(b) - popularity(a))[0];
 }
+
+/** Study guides, summaries, and workbooks about a book, which outnumber the book in title searches. */
+const DERIVATIVE = /\b(?:summary|summarized|study guide|workbook|sparknotes|cliffsnotes|book notes|analysis of|instaread|trivia|conversation starters)\b/i;
 
 /** Drop machine tags (nyt:...), collapse case duplicates, keep the first few. */
 export function dedupeSubjects(subjects?: string[]): string[] | undefined {
@@ -115,6 +136,7 @@ export function dedupeSubjects(subjects?: string[]): string[] | undefined {
 export function docToBookInfo(doc: SearchDoc): BookInfo {
   return {
     title: cleanTitle(doc.title),
+    subtitle: doc.subtitle,
     authors: doc.author_name || [],
     coverUrl: doc.cover_i ? coverUrl(doc.cover_i) : undefined,
     year: doc.first_publish_year,
@@ -145,7 +167,7 @@ export function descriptionFromWork(work: WorkRecord): string | undefined {
 }
 
 /** Raw search hits for a query, without the per-work description fetch. */
-export async function searchOpenLibraryDocs(query: BookQuery, limit = 5): Promise<SearchDoc[]> {
+export async function searchOpenLibraryDocs(query: BookQuery, limit = 10): Promise<SearchDoc[]> {
   const params = new URLSearchParams({
     title: query.title,
     limit: String(limit),

@@ -4,8 +4,11 @@
  *
  *   Dewey  -> Open Library metadata + LLM text, with source links underneath
  *   Marian -> Open Library metadata + publisher description, links only
+ *
+ * Both show the catalog's cover and details for the book. On Marian a book
+ * the catalog cannot find gets a private "did you mean" in place of an answer.
  */
-import { getBotProfile } from './bots';
+import { getBotProfile, BotProfile } from './bots';
 import {
   lookupBook,
   parseBookQuery,
@@ -98,6 +101,7 @@ export async function discussionFor(rawTitle: string): Promise<BotMessage> {
   const links = discussionGuideLinks(linkQuery(info, query));
 
   if (!profile.ai) {
+    if (!info) return notFoundMessage(profile, rawTitle, openLibrarySearchUrl(query), lookup.suggestions);
     return sourceLinksMessage(
       profile,
       rawTitle,
@@ -112,7 +116,9 @@ export async function discussionFor(rawTitle: string): Promise<BotMessage> {
 
   const provider = getProviderManager().getProvider();
   const questions = await provider.generate(info?.title || query.title, info ? bookContext(info) : undefined, 'discussion');
-  return textMessage(
+  return withBookCard(
+    profile,
+    info,
     `# Discussion Questions: ${info?.title || query.title}\n\n${questions}\n\n📎 Human-written guides: ${linkLine(links)}`
   );
 }
@@ -130,6 +136,7 @@ export async function contentWarningsFor(rawTitle: string): Promise<BotMessage> 
   const links = contentWarningLinks(linkQuery(info, query));
 
   if (!profile.ai) {
+    if (!info) return notFoundMessage(profile, rawTitle, openLibrarySearchUrl(query), lookup.suggestions);
     return sourceLinksMessage(
       profile,
       rawTitle,
@@ -144,7 +151,14 @@ export async function contentWarningsFor(rawTitle: string): Promise<BotMessage> 
 
   const provider = getProviderManager().getProvider();
   const warnings = await provider.generate(info?.title || query.title, undefined, 'content-warnings');
-  return textMessage(`${warnings}\n\n📎 Reader-sourced warnings: ${linkLine(links)}`);
+  return withBookCard(profile, info, `${warnings}\n\n📎 Reader-sourced warnings: ${linkLine(links)}`);
+}
+
+/** Generated text with the catalog's cover and details for the book attached, when it was found. */
+function withBookCard(profile: BotProfile, info: BookInfo | null, text: string): BotMessage {
+  if (!info) return textMessage(text);
+  const card = bookMessage(profile, info, info.title, undefined, `Details from ${info.source}`);
+  return { content: text, embeds: card.embeds };
 }
 
 /** /recommend (Dewey only) */

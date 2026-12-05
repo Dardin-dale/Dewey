@@ -100,7 +100,13 @@ describe('parseBookQuery', () => {
     expect(bookQueryCandidates('Circe: Madeline Miller')[0]).toEqual({ title: 'Circe', author: 'Madeline Miller' });
     expect(parseBookQuery('Circe: Madeline Miller')).toEqual({ title: 'Circe: Madeline Miller' });
     expect(bookQueryCandidates('Babel, R.F. Kuang')[0]).toEqual({ title: 'Babel', author: 'R.F. Kuang' });
-    expect(bookQueryCandidates('Sapiens: A Brief History of Humankind')[0]).toEqual({ title: 'Sapiens: A Brief History of Humankind' });
+    expect(bookQueryCandidates('Sapiens: A Brief History of Humankind')).toEqual([
+      { title: 'Sapiens', subtitle: 'A Brief History of Humankind' },
+      { title: 'Sapiens: A Brief History of Humankind' },
+    ]);
+    expect(bookQueryCandidates('Spider-Man: Blue').some((q) => q.author)).toBe(false);
+    expect(bookQueryCandidates('Tinker, Tailor, Soldier, Spy')).toEqual([{ title: 'Tinker, Tailor, Soldier, Spy' }]);
+    expect(parseBookQuery('Sapiens: A Brief History of Humankind')).toEqual({ title: 'Sapiens: A Brief History of Humankind' });
     expect(bookQueryCandidates('The Lion, the Witch and the Wardrobe')).toEqual([{ title: 'The Lion, the Witch and the Wardrobe' }]);
   });
 });
@@ -138,6 +144,31 @@ describe('Open Library parsing', () => {
 
   test('prefers an exact title match over a more-rated near miss', () => {
     expect(pickBestDoc(docs, { title: 'project hail mary' })?.key).toBe('/works/OL1W');
+  });
+
+  test('a popular book beats obscure records with the same title', () => {
+    const hits = [
+      { key: '/works/A', title: 'Piranesi', author_name: ['Arthur Samuel'], edition_count: 1 },
+      { key: '/works/B', title: 'Piranesi', author_name: ['Susanna Clarke'], ratings_count: 71, edition_count: 23 },
+    ];
+    expect(pickBestDoc(hits, { title: 'Piranesi' })?.key).toBe('/works/B');
+  });
+
+  test('summaries, authorless records, and stray punctuation lose to the book itself', () => {
+    const hits = [
+      { key: '/works/S', title: 'Sapiens', author_name: ['Book Summary'], ratings_count: 900 },
+      { key: '/works/N', title: 'Sapiens', ratings_count: 800 },
+      { key: '/works/P', title: ': Sapiens', author_name: ['Someone'], ratings_count: 700 },
+      { key: '/works/R', title: 'Sapiens', subtitle: 'A Brief History of Humankind', author_name: ['Yuval Noah Harari'], ratings_count: 5 },
+    ];
+    expect(pickBestDoc(hits, { title: 'Sapiens' })?.key).toBe('/works/R');
+    expect(pickBestDoc(hits, { title: 'Sapiens', subtitle: 'A Brief History of Humankind' })?.key).toBe('/works/R');
+    expect(pickBestDoc(hits, { title: 'Sapiens: A Brief History of Humankind' })?.key).toBe('/works/R');
+  });
+
+  test('a summary is fine when a summary was asked for', () => {
+    const hits = [{ key: '/works/S', title: 'Summary of Sapiens', author_name: ['BookNation'] }];
+    expect(pickBestDoc(hits, { title: 'Summary of Sapiens' })?.key).toBe('/works/S');
   });
 
   test('maps a doc to BookInfo with cover, ISBN-13, and filtered subjects', () => {
@@ -428,6 +459,41 @@ describe('lookupBook fallback chain', () => {
     const result = await lookupBook('I Know a Place and Other Dark Detours - Nat Cassidy (');
     expect(result.info?.title).toBe('I Know A Place');
     expect(result.correctedFrom).toBe('I Know a Place and Other Dark Detours');
+  });
+
+  test('a subtitled title is found under its main title and confirmed by the subtitle', async () => {
+    const sapiens = { key: '/works/OL1S', title: 'Sapiens', subtitle: 'A Brief History of Humankind', author_name: ['Yuval Noah Harari'] };
+    const dune = { key: '/works/OL1D', title: 'Dune', author_name: ['Frank Herbert'] };
+    const messiah = { key: '/works/OL2D', title: 'Dune Messiah', author_name: ['Frank Herbert'] };
+    mockFetch({ search: (t) => (t === 'Sapiens' ? [sapiens] : t === 'Dune' ? [dune] : t === 'Dune: Messiah' ? [messiah] : []) });
+    expect((await lookupBook('Sapiens: A Brief History of Humankind')).info?.authors).toEqual(['Yuval Noah Harari']);
+    expect((await lookupBook('Dune: Messiah')).info?.title).toBe('Dune Messiah');
+  });
+
+  test('reports the step that matched, logs one line, and traces what it tried', async () => {
+    mockFetch({ search: (t) => (t === 'The Martian' ? [martian] : []) });
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const trace: string[] = [];
+    const result = await lookupBook('Andy Weir -- The Martian', { trace: (line) => trace.push(line) });
+    const logged = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"event":"lookup"'));
+    log.mockRestore();
+
+    expect(result.matchedBy).toBe('as-typed');
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0])).toMatchObject({ typed: 'Andy Weir -- The Martian', step: 'as-typed', title: 'The Martian' });
+    expect(trace[0]).toContain('readings: "Andy Weir" by "The Martian"');
+    expect(trace).toContain('[as-typed]');
+    expect(trace.some((l) => l.includes('open library "The Martian" by "Andy Weir": "The Martian" by Andy Weir'))).toBe(true);
+  });
+
+  test('a miss is logged with what it would suggest', async () => {
+    mockFetch({ search: () => [] });
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const result = await lookupBook('zzqx qqqq');
+    const logged = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"event":"lookup"'));
+    log.mockRestore();
+    expect(result.info).toBeNull();
+    expect(JSON.parse(logged[0])).toMatchObject({ typed: 'zzqx qqqq', step: 'miss', suggestions: [] });
   });
 
   test('an exact hit needs no correction', async () => {

@@ -39,7 +39,7 @@ search snippet.
   Ambiguous forms are tried each way against the catalog (`src/books/query.ts`). Typos and joined words are handled: a miss on
   Open Library retries with Wikipedia's spelling suggestion, then with the title minus its
   longest word ranked by similarity. A confident match says "Showing results for ..."; near
-  misses come back as a "Did you mean" list (`src/books/index.ts`).
+  misses come back as a "Did you mean" list (`src/books/lookup.ts`; `npm run cli lookup "..."` shows each step).
   - Dewey: spoiler-free synopsis written by the model, grounded on the Open Library record.
   - Marian: the publisher description from Open Library.
 - **/synopsis-batch [titles] [thread]** - Synopses for several books at once (max 20).
@@ -148,7 +148,7 @@ npm run dev:marian         # local server as Marian
 npm test                   # unit tests (no network)
 
 npm run cli status
-npm run cli lookup "Project Hail Mary"           # raw Open Library result
+npm run cli lookup "Hail Mary - Andy Weir"       # each reading and lookup step tried, then the record
 npm run cli test-synopsis "Dune by Frank Herbert"
 BOT=marian npm run cli test-synopsis "Dune"      # same feature, AI-free
 BOT=marian npm run cli show-commands             # what Marian registers

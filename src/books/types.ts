@@ -16,6 +16,8 @@ export interface BookInfo {
   ratingsCount?: number;
   subjects?: string[];
   isbn?: string;
+  /** The catalog's subtitle, when it files one separately ("Sapiens" / "A Brief History of Humankind") */
+  subtitle?: string;
   /** Link to the record this came from */
   url: string;
   /** Human-readable source name for attribution */
@@ -26,6 +28,8 @@ export interface BookInfo {
 export interface BookQuery {
   title: string;
   author?: string;
+  /** What followed a colon in the typed title, when `title` is only the part before it. */
+  subtitle?: string;
 }
 
 /** The outcome of looking a title up, including near misses for a "did you mean". */
@@ -37,6 +41,8 @@ export interface BookLookup {
    * the text the user typed, so the reply can say what it searched for.
    */
   correctedFrom?: string;
+  /** The lookup step that found the match (see STEPS in lookup.ts) */
+  matchedBy?: string;
   /** Close-but-not-confident candidates, best first (empty when info is set) */
   suggestions: BookInfo[];
 }

@@ -105,6 +105,16 @@ describe('features on Marian (AI-free)', () => {
     expect(warnings.embeds![0].fields![0].value).toContain('search_term=Dune');
   });
 
+  test('a miss on discussion or content warnings is a private "did you mean", not a card of guesses', async () => {
+    lookupBook.mockResolvedValue({ info: null, suggestions: [{ ...dune, title: 'Dune Messiah' }] });
+    for (const message of [await discussionFor('Dune Mesiah'), await contentWarningsFor('Dune Mesiah')]) {
+      expect(message.private).toBe(true);
+      expect(message.embeds).toBeUndefined();
+      expect(message.content).toContain("couldn't find **Dune Mesiah**");
+      expect(message.content).toContain('[Dune Messiah](https://openlibrary.org/works/OL1W)');
+    }
+  });
+
   test('recommendations are declined without touching a provider', async () => {
     const message = await recommendationsFor('Dune');
     expect(message.content).toMatch(/aren't available on Marian/);
@@ -157,5 +167,24 @@ describe('features on Dewey (AI)', () => {
     const message = await discussionFor('Dune');
     expect(message.content).toContain('1. Why sand?');
     expect(message.content).toContain('[ReadingGroupGuides](');
+    const card = message.embeds![0];
+    expect(card.title).toBe('Dune');
+    expect(card.thumbnail?.url).toBe(dune.coverUrl);
+    expect(card.fields?.map((f) => f.name)).toEqual(['Published', 'Pages', 'Rating']);
+    expect(card.footer?.text).toBe('Details from Open Library');
+  });
+
+  test('generated text for a book the catalog lacks has no card', async () => {
+    lookupBook.mockResolvedValue({ info: null, suggestions: [] });
+    const { getProviderManager } = require('../src/llm/provider');
+    jest.spyOn(getProviderManager(), 'getProvider').mockReturnValue({
+      name: 'gemini',
+      generate: jest.fn().mockResolvedValue('Mild peril.'),
+      generateSynopsis: jest.fn(),
+      extractTitles: jest.fn(),
+    });
+    const message = await contentWarningsFor('Some Zine');
+    expect(message.content).toContain('Mild peril.');
+    expect(message.embeds).toBeUndefined();
   });
 });

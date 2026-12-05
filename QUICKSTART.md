@@ -118,7 +118,7 @@ See [SETUP.md](SETUP.md) for detailed documentation.
 | `npm run cli test-synopsis "title"` | Test synopsis |
 | `npm run cli test-discussion "title"` | Test discussion questions |
 | `npm run cli test-recommend "based_on"` | Test recommendations |
-| `npm run cli lookup "title"` | Raw Open Library result |
+| `npm run cli lookup "title"` | Lookup steps tried, then the catalog record |
 | `npm run cli show-prompts` | View prompt templates |
 | `npm run deploy` | Deploy Dewey to AWS |
 | `npm run register-commands` | Register Dewey's Discord commands |

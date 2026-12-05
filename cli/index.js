@@ -88,11 +88,21 @@ program
 
 program
   .command('lookup <title>')
-  .description('Look up a book on Open Library (what both bots start from)')
-  .action(async (title) => {
+  .description('Look up a book the way the bots do, showing each reading and step tried')
+  .option('-q, --quiet', 'show only the result, not the steps')
+  .action(async (title, options) => {
     const { lookupBook } = require('../src/books');
     console.log(chalk.gray(`Looking up: ${title}\n`));
-    const { info, correctedFrom, suggestions } = await lookupBook(title);
+    // The lookup writes one JSON line per call for the deployed logs; here the trace says more.
+    const log = console.log;
+    console.log = () => {};
+    const trace = options.quiet
+      ? undefined
+      : (line) => log(line.startsWith('[') ? chalk.cyan(line) : chalk.gray(line));
+    const { info, correctedFrom, matchedBy, suggestions } = await lookupBook(title, { trace }).finally(() => {
+      console.log = log;
+    });
+    console.log();
     if (!info) {
       console.log(chalk.yellow('Not found.'));
       for (const s of suggestions) {
@@ -100,7 +110,9 @@ program
       }
       return;
     }
-    if (correctedFrom) console.log(chalk.gray(`Searched for "${correctedFrom}", showing "${info.title}"\n`));
+    console.log(chalk.green(`Found by step: ${matchedBy}`));
+    if (correctedFrom) console.log(chalk.gray(`Searched for "${correctedFrom}", showing "${info.title}"`));
+    console.log();
     const { description, ...rest } = info;
     console.log(rest);
     console.log(chalk.cyan('─'.repeat(80)));

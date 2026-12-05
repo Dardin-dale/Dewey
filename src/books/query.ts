@@ -89,7 +89,7 @@ export function bookQueryCandidates(raw: string): BookQuery[] {
 
   // "Title, Author": only reaches here when each line is one book
   const comma = text.match(/^(.+),\s*([^,]+)$/);
-  if (comma && looksLikeName(comma[2])) {
+  if (comma && looksLikeFullName(comma[2])) {
     add(comma[1], comma[2]);
     add(whole.title);
     return out;
@@ -98,9 +98,14 @@ export function bookQueryCandidates(raw: string): BookQuery[] {
   // "Title: Author" / "Author: Title". Usually a colon is a subtitle; the catalog decides.
   const colon = text.match(/^(.+?):\s+(.+)$/);
   if (colon) {
-    if (looksLikeName(colon[2])) add(colon[1], colon[2]);
+    if (looksLikeFullName(colon[2])) add(colon[1], colon[2]);
+    // The catalog files a subtitle separately, so "Sapiens: A Brief History of
+    // Humankind" is found as "Sapiens" and confirmed by its subtitle.
+    const head = makeQuery(colon[1]);
+    const subtitle = stripWrapping(colon[2]);
+    if (head && subtitle) out.push({ ...head, subtitle });
     add(whole.title);
-    if (looksLikeName(colon[1])) add(colon[2], colon[1]);
+    if (looksLikeFullName(colon[1])) add(colon[2], colon[1]);
     return out;
   }
 
@@ -144,6 +149,15 @@ function looksLikeName(text: string): boolean {
   const words = firstAuthor(stripWrapping(text)).split(/\s+/).filter(Boolean);
   if (words.length < 1 || words.length > 5) return false;
   return words.every((w) => /^[\p{L}][\p{L}.'’-]*$/u.test(w) && !NOT_NAME_WORDS.has(w.toLowerCase()));
+}
+
+/**
+ * A name of at least two words. A colon or comma is weak evidence of an
+ * author, and a lone word after one ("Spider-Man: Blue", "Tinker, Tailor,
+ * Soldier, Spy") is nearly always more title.
+ */
+function looksLikeFullName(text: string): boolean {
+  return looksLikeName(text) && firstAuthor(stripWrapping(text)).split(/\s+/).length >= 2;
 }
 
 /** "1. ", "2) ", "- ", "• ", "[ ] ", keycap and other emoji bullets. */
